@@ -1,0 +1,275 @@
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+from typing import List
+
+
+def get_role_selection_keyboard() -> InlineKeyboardMarkup:
+    buttons = [
+        [
+            InlineKeyboardButton(text="👤 Заказчик", callback_data="role_customer"),
+            InlineKeyboardButton(text="⚙️ Исполнитель", callback_data="role_executor")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_main_menu_keyboard(role: str) -> InlineKeyboardMarkup:
+    if role == "customer":
+        buttons = [
+            [
+                InlineKeyboardButton(text="📝 Создать заказ", callback_data="menu_create_order"),
+                InlineKeyboardButton(text="📦 Мои заказы", callback_data="menu_my_orders")
+            ],
+            [
+                InlineKeyboardButton(text="👤 Профиль", callback_data="menu_profile"),
+                InlineKeyboardButton(text="🔄 Сменить роль", callback_data="menu_change_role")
+            ],
+            [
+                InlineKeyboardButton(text="💬 Поддержка", url="https://t.me/m/CSlSCvHLZmNi")
+            ]
+        ]
+    elif role == "executor":
+        buttons = [
+            [
+                InlineKeyboardButton(text="📋 Доступные заказы", callback_data="menu_available_orders"),
+                InlineKeyboardButton(text="📦 Мои заказы", callback_data="menu_my_orders")
+            ],
+            [
+                InlineKeyboardButton(text="👤 Профиль", callback_data="menu_profile"),
+                InlineKeyboardButton(text="🔄 Сменить роль", callback_data="menu_change_role")
+            ],
+            [
+                InlineKeyboardButton(text="💬 Поддержка", url="https://t.me/m/CSlSCvHLZmNi")
+            ]
+        ]
+    else:
+        buttons = [
+            [
+                InlineKeyboardButton(text="📦 Все заказы", callback_data="menu_all_orders"),
+                InlineKeyboardButton(text="📊 Статистика", callback_data="menu_statistics")
+            ],
+            [
+                InlineKeyboardButton(text="🔄 Сменить роль", callback_data="menu_change_role")
+            ],
+            [
+                InlineKeyboardButton(text="💬 Поддержка", url="https://t.me/m/CSlSCvHLZmNi")
+            ]
+        ]
+    
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_back_to_menu_keyboard() -> InlineKeyboardMarkup:
+    buttons = [
+        [
+            InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_order_confirm_keyboard(order_id: int) -> InlineKeyboardMarkup:
+    buttons = [
+        [
+            InlineKeyboardButton(text="✅ Подтвердить", callback_data=f"order_confirm_{order_id}"),
+            InlineKeyboardButton(text="✏️ Изменить", callback_data=f"order_edit_{order_id}")
+        ],
+        [
+            InlineKeyboardButton(text="🗑️ Удалить", callback_data=f"order_delete_{order_id}")
+        ],
+        [
+            InlineKeyboardButton(text="➕ Дополнительные услуги", callback_data=f"order_extras_{order_id}")
+        ],
+        [
+            InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_extras_keyboard(order_id: int, selected_extras: List[str] = None) -> InlineKeyboardMarkup:
+    if selected_extras is None:
+        selected_extras = []
+    
+    extras = [
+        ("Заполнить штамп", "stamp"),
+        ("Очень срочно", "urgent"),
+        ("Дополнительная проверка", "check"),
+        ("Оформление по ГОСТ", "gost")
+    ]
+    
+    buttons = []
+    for name, key in extras:
+        prefix = "✅" if key in selected_extras else "☐"
+        buttons.append([
+            InlineKeyboardButton(
+                text=f"{prefix} {name}",
+                callback_data=f"extra_toggle_{order_id}_{key}"
+            )
+        ])
+    
+    buttons.append([
+        InlineKeyboardButton(text="✅ Готово", callback_data=f"extras_done_{order_id}")
+    ])
+    buttons.append([
+        InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
+    ])
+    
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_available_order_keyboard(order_id: int) -> InlineKeyboardMarkup:
+    buttons = [
+        [
+            InlineKeyboardButton(text="📋 Посмотреть задание", callback_data=f"view_order_{order_id}")
+        ],
+        [
+            InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_order_view_keyboard(order_id: int) -> InlineKeyboardMarkup:
+    buttons = [
+        [
+            InlineKeyboardButton(text="✅ Взять заказ", callback_data=f"take_order_{order_id}"),
+            InlineKeyboardButton(text="❌ Отказаться", callback_data=f"refuse_order_{order_id}")
+        ],
+        [
+            InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_price_setup_keyboard(order_id: int) -> InlineKeyboardMarkup:
+    buttons = [
+        [
+            InlineKeyboardButton(text="💰 Указать цену", callback_data=f"set_price_{order_id}"),
+            InlineKeyboardButton(text="❌ Отказаться", callback_data=f"refuse_order_{order_id}")
+        ],
+        [
+            InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_executor_order_actions_keyboard(order_id: int) -> InlineKeyboardMarkup:
+    buttons = [
+        [
+            InlineKeyboardButton(text="📤 Загрузить результат", callback_data=f"upload_result_{order_id}"),
+            InlineKeyboardButton(text="❌ Отказаться", callback_data=f"refuse_taken_order_{order_id}")
+        ],
+        [
+            InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_refusal_reasons_keyboard(order_id: int) -> InlineKeyboardMarkup:
+    buttons = [
+        [
+            InlineKeyboardButton(text="⏰ Не успеваю", callback_data=f"refuse_reason_{order_id}_time")
+        ],
+        [
+            InlineKeyboardButton(text="🚫 Не могу выполнить", callback_data=f"refuse_reason_{order_id}_cant")
+        ],
+        [
+            InlineKeyboardButton(text="🔄 Передумал", callback_data=f"refuse_reason_{order_id}_changed")
+        ],
+        [
+            InlineKeyboardButton(text="⚠️ Форс-мажор", callback_data=f"refuse_reason_{order_id}_force")
+        ],
+        [
+            InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_skip_keyboard() -> InlineKeyboardMarkup:
+    buttons = [
+        [
+            InlineKeyboardButton(text="⏭️ Пропустить", callback_data="skip_action")
+        ],
+        [
+            InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_order_management_keyboard(order_id: int, role: str, status: str) -> InlineKeyboardMarkup:
+    buttons = []
+    
+    if role == "executor":
+        if status == "in_progress":
+            buttons.append([
+                InlineKeyboardButton(text="📊 Указать прогресс", callback_data=f"set_progress_{order_id}")
+            ])
+            buttons.append([
+                InlineKeyboardButton(text="✅ Завершить заказ", callback_data=f"complete_order_{order_id}"),
+                InlineKeyboardButton(text="❌ Отменить заказ", callback_data=f"request_cancel_{order_id}")
+            ])
+        elif status == "pending":
+            buttons.append([
+                InlineKeyboardButton(text="❌ Отменить заказ", callback_data=f"cancel_order_{order_id}")
+            ])
+    elif role == "customer":
+        if status == "ready_for_review":
+            buttons.append([
+                InlineKeyboardButton(text="✅ Подтвердить завершение", callback_data=f"confirm_completion_{order_id}"),
+                InlineKeyboardButton(text="❌ Отклонить", callback_data=f"reject_completion_{order_id}")
+            ])
+        elif status == "cancellation_requested":
+            buttons.append([
+                InlineKeyboardButton(text="✅ Подтвердить отмену", callback_data=f"confirm_cancel_{order_id}"),
+                InlineKeyboardButton(text="❌ Отклонить отмену", callback_data=f"reject_cancel_{order_id}")
+            ])
+    
+    buttons.append([
+        InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
+    ])
+    
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_order_detail_keyboard(order_id: int, role: str, status: str) -> InlineKeyboardMarkup:
+    buttons = [
+        [
+            InlineKeyboardButton(text="⚙️ Управление заказом", callback_data=f"manage_order_{order_id}")
+        ],
+        [
+            InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_estimated_price_keyboard() -> InlineKeyboardMarkup:
+    buttons = [
+        [
+            InlineKeyboardButton(text="500-1000", callback_data="price_range_500_1000"),
+            InlineKeyboardButton(text="1000-1500", callback_data="price_range_1000_1500"),
+            InlineKeyboardButton(text="1500-2000", callback_data="price_range_1500_2000")
+        ],
+        [
+            InlineKeyboardButton(text="2000-2500", callback_data="price_range_2000_2500"),
+            InlineKeyboardButton(text="2500-3000", callback_data="price_range_2500_3000"),
+            InlineKeyboardButton(text="3000-3500", callback_data="price_range_3000_3500")
+        ],
+        [
+            InlineKeyboardButton(text="3500-4000", callback_data="price_range_3500_4000"),
+            InlineKeyboardButton(text="4000-4500", callback_data="price_range_4000_4500"),
+            InlineKeyboardButton(text="4500-5000", callback_data="price_range_4500_5000")
+        ],
+        [
+            InlineKeyboardButton(text="5000+", callback_data="price_range_5000_plus")
+        ],
+        [
+            InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
