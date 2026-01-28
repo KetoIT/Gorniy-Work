@@ -18,7 +18,10 @@ async def init_database():
                 rating REAL DEFAULT 0.0,
                 total_orders INTEGER DEFAULT 0,
                 completed_orders INTEGER DEFAULT 0,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                last_active TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                daily_bids_count INTEGER DEFAULT 0,
+                daily_bids_date TEXT
             )
         """)
         
@@ -67,11 +70,46 @@ async def init_database():
                 FOREIGN KEY (executor_id) REFERENCES users (id)
             )
         """)
+
+        # Таблица откликов исполнителей на заказы (биржа вместо "кто первый взял")
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS bids (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_id INTEGER NOT NULL,
+                executor_id INTEGER NOT NULL,
+                proposed_price INTEGER NOT NULL,
+                deadline_str TEXT NOT NULL,
+                comment TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                status TEXT DEFAULT 'pending',
+                FOREIGN KEY (order_id) REFERENCES orders (id),
+                FOREIGN KEY (executor_id) REFERENCES users (id)
+            )
+        """)
+
+        # Таблица сообщений анонимного чата между заказчиком и исполнителем
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_id INTEGER NOT NULL,
+                from_user_id INTEGER NOT NULL,
+                to_user_id INTEGER NOT NULL,
+                message_type TEXT NOT NULL,  -- text/photo/document
+                content TEXT NOT NULL,       -- текст сообщения или file_id
+                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (order_id) REFERENCES orders (id),
+                FOREIGN KEY (from_user_id) REFERENCES users (id),
+                FOREIGN KEY (to_user_id) REFERENCES users (id)
+            )
+        """)
         
         await db.execute("CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_orders_executor ON orders(executor_id)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_users_telegram ON users(telegram_id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_bids_order ON bids(order_id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_bids_executor ON bids(executor_id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_chat_order ON chat_messages(order_id)")
         
         try:
             await db.execute("ALTER TABLE orders ADD COLUMN completed_works INTEGER")
@@ -105,6 +143,36 @@ async def init_database():
         
         try:
             await db.execute("ALTER TABLE orders ADD COLUMN estimated_price TEXT")
+        except:
+            pass
+
+        # Новые поля для гибкой исходной цены заказа:
+        # - original_price_range: строка с диапазоном, например "700-1200"
+        # - original_price: точная цена, если заказчик указал одно число
+        try:
+            await db.execute("ALTER TABLE orders ADD COLUMN original_price_range TEXT")
+        except:
+            pass
+
+        try:
+            await db.execute("ALTER TABLE orders ADD COLUMN original_price INTEGER")
+        except:
+            pass
+
+        # Поле для хранения последней активности пользователя
+        try:
+            await db.execute("ALTER TABLE users ADD COLUMN last_active TIMESTAMP")
+        except:
+            pass
+
+        # Поля для дневного лимита откликов исполнителя
+        try:
+            await db.execute("ALTER TABLE users ADD COLUMN daily_bids_count INTEGER DEFAULT 0")
+        except:
+            pass
+
+        try:
+            await db.execute("ALTER TABLE users ADD COLUMN daily_bids_date TEXT")
         except:
             pass
         

@@ -13,7 +13,26 @@ class ReviewService:
         rating: int,
         comment: Optional[str] = None
     ) -> int:
+        """
+        Создать отзыв от заказчика к исполнителю.
+
+        Защиты:
+        - один отзыв на заказ;
+        - заказчик не может оставить отзыв сам себе.
+        """
+        if customer_id == executor_id:
+            raise RuntimeError("SELF_REVIEW_NOT_ALLOWED")
+
         async with aiosqlite.connect(DATABASE_PATH) as db:
+            # Проверяем, что отзыв по этому заказу ещё не существует
+            cursor = await db.execute(
+                "SELECT id FROM reviews WHERE order_id = ? AND customer_id = ?",
+                (order_id, customer_id),
+            )
+            exists = await cursor.fetchone()
+            if exists:
+                raise RuntimeError("REVIEW_ALREADY_EXISTS")
+
             cursor = await db.execute(
                 """
                 INSERT INTO reviews (order_id, customer_id, executor_id, rating, comment)

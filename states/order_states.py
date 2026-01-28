@@ -6,7 +6,8 @@ class OrderCreation(StatesGroup):
     deadline_days = State()
     comment = State()
     method_files = State()
-    estimated_price = State()
+    # Ввод желаемой цены или диапазона от заказчика
+    price_input = State()
     confirm = State()
 
 
@@ -27,3 +28,11 @@ class OrderCompletion(StatesGroup):
     completion_comment = State()
     completion_location = State()
     payment_details = State()
+
+
+class BidForm(StatesGroup):
+    """FSM для оформления отклика исполнителя на заказ."""
+
+    price = State()
+    deadline = State()
+    comment = State()

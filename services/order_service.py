@@ -16,7 +16,9 @@ class OrderService:
         comment: Optional[str],
         method_files: List[str],
         extras: List[str] = None,
-        estimated_price: Optional[str] = None
+        estimated_price: Optional[str] = None,
+        original_price_range: Optional[str] = None,
+        original_price: Optional[int] = None,
     ) -> int:
         unique_id = f"ORD-{uuid.uuid4().hex[:8].upper()}"
         method_files_json = json.dumps(method_files)
@@ -27,11 +29,23 @@ class OrderService:
                 """
                 INSERT INTO orders (
                     unique_id, customer_id, status, works_count, deadline_days,
-                    comment, method_files, extras, estimated_price
+                    comment, method_files, extras, estimated_price,
+                    original_price_range, original_price
                 )
-                VALUES (?, ?, 'draft', ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (unique_id, customer_id, works_count, deadline_days, comment, method_files_json, extras_json, estimated_price)
+                (
+                    unique_id,
+                    customer_id,
+                    works_count,
+                    deadline_days,
+                    comment,
+                    method_files_json,
+                    extras_json,
+                    estimated_price,
+                    original_price_range,
+                    original_price,
+                )
             )
             await db.commit()
             return cursor.lastrowid

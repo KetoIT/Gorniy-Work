@@ -3,9 +3,10 @@ from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 import json
 from datetime import datetime
+from typing import Optional
 
-from services import UserService, OrderService
-from states import ExecutorPrice, UploadResult
+from services import UserService, OrderService, BidService
+from states import ExecutorPrice, UploadResult, BidForm
 from keyboards import (
     get_main_menu_keyboard,
     get_order_view_keyboard,
@@ -14,7 +15,7 @@ from keyboards import (
     get_executor_order_actions_keyboard,
     get_refusal_reasons_keyboard,
     get_back_to_menu_keyboard,
-    get_available_order_keyboard
+    get_available_order_keyboard,
 )
 
 router = Router()
@@ -49,13 +50,23 @@ async def show_available_orders(callback: CallbackQuery, state: FSMContext):
                 "stamp": "Заполнить штамп",
                 "urgent": "Очень срочно",
                 "check": "Дополнительная проверка",
-                "gost": "Оформление по ГОСТ"
+                "gost": "Оформление по ГОСТ",
             }
             extras_text = f" | {', '.join([extras_names.get(e, e) for e in extras])}"
-        
+
+        # Отображение исходной цены/диапазона от заказчика
+        price_text = ""
+        if getattr(order, "original_price_range", None):
+            price_text = f" | Цена: ≈ {order.original_price_range} ₽"
+        elif getattr(order, "original_price", None):
+            price_text = f" | Цена: от {order.original_price} ₽"
+        else:
+            price_text = " | Цена: по договорённости"
+
         order_text = (
             f"Заказ #{order.unique_id}\n"
-            f"Работ: {order.works_count} | Срок: {order.deadline_days} дней{extras_text}"
+            f"Работ: {order.works_count} | Срок: {order.deadline_days} дней"
+            f"{extras_text}{price_text}"
         )
         
         await callback.message.answer(
@@ -127,39 +138,219 @@ async def take_order(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Заказ не найден!", show_alert=True)
         return
     
-    if order.status != "pending":
-        await callback.answer("Этот заказ уже недоступен!", show_alert=True)
-        return
-    
-    await state.set_state(ExecutorPrice.price)
-    await state.update_data(order_id=order_id)
-    
-    await callback.message.answer(
-        f"💰 Укажите вашу цену за выполнение заказа #{order.unique_id}:\n\n"
-        f"Работ: {order.works_count}\n"
-        f"Срок: {order.deadline_days} дней",
-        reply_markup=get_price_setup_keyboard(order_id)
-    )
-    await callback.answer()
+    # Прямое "взять заказ" больше не используется, так как включена система откликов.
+    await callback.answer("Теперь нужно откликнуться на заказ через кнопку 'Откликнуться'.", show_alert=True)
 
 
 @router.callback_query(F.data.startswith("set_price_"))
 async def set_price_start(callback: CallbackQuery, state: FSMContext):
     order_id = int(callback.data.split("_")[2])
-    await state.set_state(ExecutorPrice.price)
+    # Старая логика установки цены напрямую не используется при системе откликов.
+    await callback.answer("Используйте форму отклика, чтобы предложить свою цену.", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("bid_start_"))
+async def bid_start(callback: CallbackQuery, state: FSMContext):
+    """
+    Старт оформления отклика (BidForm) исполнителем.
+    """
+    await state.clear()
+    order_id = int(callback.data.split("_")[2])
+    order = await OrderService.get_order_by_id(order_id)
+    user = await UserService.get_user_by_telegram_id(callback.from_user.id)
+
+    if not user or user.role != "executor":
+        await callback.answer("Эта функция доступна только для исполнителей.", show_alert=True)
+        return
+
+    if not order or order.status != "pending":
+        await callback.answer("Этот заказ уже недоступен.", show_alert=True)
+        return
+
+    # Защита от самозаказа: исполнитель не может откликаться на свой заказ
+    if order.customer_id == user.id:
+        await callback.answer("Нельзя откликаться на собственный заказ.", show_alert=True)
+        return
+
+    await state.set_state(BidForm.price)
     await state.update_data(order_id=order_id)
-    await callback.message.answer("💰 Введите цену в рублях:", reply_markup=get_back_to_menu_keyboard())
+
+    text = (
+        f"💬 Отклик на заказ #{order.unique_id}\n\n"
+        f"📝 Работ: {order.works_count}\n"
+        f"⏰ Срок: {order.deadline_days} дней\n\n"
+        f"Введите вашу цену в рублях (100–15000):"
+    )
+    await callback.message.answer(text, reply_markup=get_back_to_menu_keyboard())
     await callback.answer()
+
+
+@router.message(BidForm.price)
+async def bid_price(message: Message, state: FSMContext):
+    """
+    Первый шаг отклика: цена исполнителя.
+    """
+    try:
+        value_str = "".join(ch for ch in (message.text or "") if ch.isdigit())
+        price = int(value_str)
+        if price < 100 or price > 15000:
+            raise ValueError
+    except (TypeError, ValueError):
+        await message.answer(
+            "⚠️ Неверная цена.\n"
+            "Введите число от 100 до 15000 ₽ без лишних символов.",
+            reply_markup=get_back_to_menu_keyboard(),
+        )
+        return
+
+    await state.update_data(proposed_price=price)
+    await state.set_state(BidForm.deadline)
+    await message.answer(
+        "⏰ Укажите срок в свободной форме (например, \"3 дня\" или \"до 15.02.2026\").",
+        reply_markup=get_back_to_menu_keyboard(),
+    )
+
+
+@router.message(BidForm.deadline)
+async def bid_deadline(message: Message, state: FSMContext):
+    """
+    Второй шаг отклика: срок выполнения в человекочитаемом виде.
+    """
+    deadline_str = (message.text or "").strip()
+    if not deadline_str or len(deadline_str) > 100:
+        await message.answer(
+            "⚠️ Срок должен быть указан и не длиннее 100 символов.",
+            reply_markup=get_back_to_menu_keyboard(),
+        )
+        return
+
+    await state.update_data(deadline_str=deadline_str)
+    await state.set_state(BidForm.comment)
+    await message.answer(
+        "💬 Напишите комментарий к отклику (пожелания, детали, опыт и т.п., до 1000 символов).\n"
+        "Если комментарий не нужен — отправьте тире \"-\".",
+        reply_markup=get_back_to_menu_keyboard(),
+    )
+
+
+@router.message(BidForm.comment)
+async def bid_comment(message: Message, state: FSMContext):
+    """
+    Третий шаг отклика: опциональный комментарий и создание отклика.
+    """
+    from aiogram import Bot
+
+    raw_comment = (message.text or "").strip()
+    comment: Optional[str]
+    if raw_comment == "-" or not raw_comment:
+        comment = None
+    else:
+        if len(raw_comment) > 1000:
+            await message.answer(
+                "⚠️ Комментарий слишком длинный. Максимум 1000 символов.",
+                reply_markup=get_back_to_menu_keyboard(),
+            )
+            return
+        comment = raw_comment
+
+    data = await state.get_data()
+    if "order_id" not in data or "proposed_price" not in data or "deadline_str" not in data:
+        await message.answer(
+            "⚠️ Ошибка состояния. Попробуйте откликнуться ещё раз.",
+            reply_markup=get_back_to_menu_keyboard(),
+        )
+        await state.clear()
+        return
+
+    order_id = data["order_id"]
+    proposed_price = data["proposed_price"]
+    deadline_str = data["deadline_str"]
+
+    order = await OrderService.get_order_by_id(order_id)
+    user = await UserService.get_user_by_telegram_id(message.from_user.id)
+
+    if not order or not user:
+        await message.answer(
+            "⚠️ Заказ или пользователь не найдены. Попробуйте ещё раз.",
+            reply_markup=get_back_to_menu_keyboard(),
+        )
+        await state.clear()
+        return
+
+    # Создаём отклик
+    try:
+        bid_id = await BidService.create_bid(
+            order_id=order_id,
+            executor_id=user.id,
+            proposed_price=proposed_price,
+            deadline_str=deadline_str,
+            comment=comment,
+        )
+    except RuntimeError as e:
+        if str(e) == "DAILY_BIDS_LIMIT_EXCEEDED":
+            await message.answer(
+                "⚠️ Вы достигли дневного лимита откликов.\n"
+                "Попробуйте снова завтра.",
+                reply_markup=get_back_to_menu_keyboard(),
+            )
+            await state.clear()
+            return
+        else:
+            await message.answer(
+                "⚠️ Не удалось создать отклик. Попробуйте ещё раз позже.",
+                reply_markup=get_back_to_menu_keyboard(),
+            )
+            await state.clear()
+            return
+
+    # Уведомляем исполнителя
+    await message.answer(
+        f"✅ Ваш отклик на заказ #{order.unique_id} отправлен заказчику.\n\n"
+        f"💰 Цена: {proposed_price} ₽\n"
+        f"⏰ Срок: {deadline_str}\n"
+        f"{'💬 Комментарий: ' + comment if comment else ''}",
+        reply_markup=get_main_menu_keyboard(user.role),
+    )
+
+    # Уведомляем заказчика о новом отклике
+    bot: Bot = message.bot
+    customer = await UserService.get_user_by_id(order.customer_id)
+    if customer:
+        try:
+            rating_text = f"{user.rating:.1f}" if user.rating is not None else "—"
+            await bot.send_message(
+                customer.telegram_id,
+                f"📩 Новый отклик на заказ #{order.unique_id}\n\n"
+                f"Исполнитель: {user.nickname} (рейтинг {rating_text})\n"
+                f"💰 Цена: {proposed_price} ₽\n"
+                f"⏰ Срок: {deadline_str}\n"
+                f"{'💬 Комментарий: ' + comment if comment else ''}\n\n"
+                f"Откройте заказ в 'Мои заказы' и нажмите 'Посмотреть отклики', чтобы выбрать исполнителя.",
+                reply_markup=get_main_menu_keyboard("customer"),
+            )
+        except Exception:
+            # Ошибки уведомления заказчика не должны ломать основной сценарий
+            pass
+
+    await state.clear()
 
 
 @router.message(ExecutorPrice.price)
 async def process_price(message: Message, state: FSMContext):
+    """
+    Обработка ввода цены исполнителем при отклике/взятии заказа.
+    """
     try:
-        price = int(message.text)
-        if price <= 0:
+        value_str = "".join(ch for ch in (message.text or "") if ch.isdigit())
+        price = int(value_str)
+        if price < 100 or price > 15000:
             raise ValueError
-    except ValueError:
-        await message.answer("⚠️ Пожалуйста, введите корректную цену (положительное число).", reply_markup=get_back_to_menu_keyboard())
+    except (TypeError, ValueError):
+        await message.answer(
+            "⚠️ Неверная цена.\n"
+            "Введите число от 100 до 15000 ₽ без лишних символов.",
+            reply_markup=get_back_to_menu_keyboard(),
+        )
         return
     
     await state.update_data(executor_price=price)
@@ -424,12 +615,30 @@ async def show_my_orders(callback: CallbackQuery, state: FSMContext):
             text += f"📅 Дедлайн: {deadline_text}\n"
         
         text += "\n"
-        buttons.append([
+
+        row = [
             InlineKeyboardButton(
                 text=f"📋 {order.unique_id}",
                 callback_data=f"manage_order_{order.id}"
             )
-        ])
+        ]
+
+        # Для заказов в работе добавляем быстрые действия: открыть чат и запросить отмену
+        if order.status == "in_progress":
+            row.append(
+                InlineKeyboardButton(
+                    text="💬 Чат",
+                    callback_data=f"open_chat_{order.id}"
+                )
+            )
+            row.append(
+                InlineKeyboardButton(
+                    text="❌ Отказаться",
+                    callback_data=f"request_cancel_{order.id}"
+                )
+            )
+
+        buttons.append(row)
     
     buttons.append([
         InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")

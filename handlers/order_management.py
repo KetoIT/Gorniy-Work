@@ -1,13 +1,16 @@
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
-from services import UserService, OrderService
+from typing import List
+
+from services import UserService, OrderService, BidService
+from database.models import Bid
 from states import OrderProgress, OrderCompletion
 from keyboards import (
     get_main_menu_keyboard,
     get_order_management_keyboard,
     get_order_detail_keyboard,
-    get_back_to_menu_keyboard
+    get_back_to_menu_keyboard,
 )
 
 router = Router()
@@ -68,6 +71,146 @@ async def manage_order_detail(callback: CallbackQuery, state: FSMContext):
     await callback.message.edit_text(
         text,
         reply_markup=get_order_management_keyboard(order_id, user.role, order.status)
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("view_bids_"))
+async def view_bids(callback: CallbackQuery, state: FSMContext):
+    """
+    Просмотр откликов на заказ заказчиком и выбор исполнителя.
+    """
+    await state.clear()
+    order_id = int(callback.data.split("_")[2])
+    user = await UserService.get_user_by_telegram_id(callback.from_user.id)
+    order = await OrderService.get_order_by_id(order_id)
+
+    if not order or not user or order.customer_id != user.id:
+        await callback.answer("Заказ не найден или у вас нет доступа.", show_alert=True)
+        return
+
+    bids: List[Bid] = await BidService.get_bids_for_order(order_id)
+    if not bids:
+        await callback.message.edit_text(
+            "Пока нет откликов на этот заказ.",
+            reply_markup=get_order_management_keyboard(order_id, user.role, order.status),
+        )
+        await callback.answer()
+        return
+
+    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+
+    text_lines: List[str] = ["💬 Отклики на заказ #{uid}:".format(uid=order.unique_id), ""]
+    buttons: List[List[InlineKeyboardButton]] = []
+
+    for bid in bids[:10]:
+        executor = await UserService.get_user_by_id(bid.executor_id)
+        if not executor:
+            continue
+
+        rating_text = f"{executor.rating:.1f}" if executor.rating is not None else "—"
+
+        line = (
+            f"Исполнитель: {executor.nickname} (рейтинг {rating_text})\n"
+            f"💰 Цена: {bid.proposed_price} ₽\n"
+            f"⏰ Срок: {bid.deadline_str}"
+        )
+        if bid.comment:
+            preview_comment = bid.comment
+            if len(preview_comment) > 120:
+                preview_comment = preview_comment[:117] + "..."
+            line += f"\n💬 {preview_comment}"
+        line += "\n"
+        text_lines.append(line)
+
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    text=f"✅ Выбрать ({bid.proposed_price} ₽, {executor.nickname})",
+                    callback_data=f"accept_bid_{bid.id}",
+                )
+            ]
+        )
+
+    buttons.append(
+        [
+            InlineKeyboardButton(
+                text="⬅️ Назад к заказу", callback_data=f"manage_order_{order_id}"
+            )
+        ]
+    )
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=buttons)
+    await callback.message.edit_text("\n".join(text_lines), reply_markup=keyboard)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("accept_bid_"))
+async def accept_bid(callback: CallbackQuery, state: FSMContext):
+    """
+    Подтверждение выбора отклика: назначаем исполнителя и уведомляем всех.
+    """
+    await state.clear()
+    from aiogram import Bot
+
+    bid_id = int(callback.data.split("_")[2])
+    bid = await BidService.get_bid_by_id(bid_id)
+    if not bid:
+        await callback.answer("Отклик не найден.", show_alert=True)
+        return
+
+    order = await OrderService.get_order_by_id(bid.order_id)
+    user = await UserService.get_user_by_telegram_id(callback.from_user.id)
+
+    if not order or not user or order.customer_id != user.id or order.status != "pending":
+        await callback.answer("Заказ недоступен для выбора исполнителя.", show_alert=True)
+        return
+
+    # Отмечаем отклик как принятый и остальные как отклонённые
+    order_id, accepted_executor_id, rejected_executor_ids = await BidService.accept_bid(bid_id)
+    if not order_id or not accepted_executor_id:
+        await callback.answer("Не удалось подтвердить отклик. Попробуйте ещё раз.", show_alert=True)
+        return
+
+    # Назначаем исполнителя по заказу и переводим заказ в работу (in_progress)
+    await OrderService.assign_executor(order_id, accepted_executor_id, bid.proposed_price, bid.comment)
+
+    bot: Bot = callback.bot
+
+    # Уведомляем выбранного исполнителя
+    accepted_executor = await UserService.get_user_by_id(accepted_executor_id)
+    if accepted_executor:
+        try:
+            await bot.send_message(
+                accepted_executor.telegram_id,
+                f"✅ Ваш отклик на заказ #{order.unique_id} принят!\n\n"
+                f"💰 Цена: {bid.proposed_price} ₽\n"
+                f"⏰ Срок: {bid.deadline_str}\n"
+                f"{'💬 Комментарий: ' + bid.comment if bid.comment else ''}\n\n"
+                f"Заказ переведён в работу и появился в разделе 'Мои заказы'.",
+                reply_markup=get_main_menu_keyboard("executor"),
+            )
+        except Exception:
+            pass
+
+    # Уведомляем остальных исполнителей, что их отклики не выбраны
+    for executor_id in rejected_executor_ids:
+        other_exec = await UserService.get_user_by_id(executor_id)
+        if not other_exec:
+            continue
+        try:
+            await bot.send_message(
+                other_exec.telegram_id,
+                f"⚠️ Ваш отклик на заказ #{order.unique_id} не был выбран.",
+                reply_markup=get_main_menu_keyboard("executor"),
+            )
+        except Exception:
+            pass
+
+    await callback.message.edit_text(
+        f"✅ Исполнитель по заказу #{order.unique_id} выбран.\n\n"
+        f"Заказ переведён в работу. Исполнитель получил уведомление.",
+        reply_markup=get_main_menu_keyboard(user.role),
     )
     await callback.answer()
 
@@ -286,6 +429,49 @@ async def request_cancel(callback: CallbackQuery, state: FSMContext):
     )
     await callback.answer()
     await state.clear()
+
+
+@router.callback_query(F.data.startswith("customer_request_cancel_"))
+async def customer_request_cancel(callback: CallbackQuery, state: FSMContext):
+    """
+    Инициатива отмены заказа от заказчика (для заказов в работе).
+    """
+    await state.clear()
+    order_id = int(callback.data.split("_")[2])
+    order = await OrderService.get_order_by_id(order_id)
+    user = await UserService.get_user_by_telegram_id(callback.from_user.id)
+
+    if not order or not user or order.customer_id != user.id or order.status != "in_progress":
+        await callback.answer("Заказ не найден или недоступен.", show_alert=True)
+        return
+
+    if not order.executor_id:
+        await callback.answer("У заказа ещё нет исполнителя.", show_alert=True)
+        return
+
+    # Переводим заказ в статус "запрос на отмену" и уведомляем исполнителя
+    await OrderService.request_cancellation(order_id, user.id)
+
+    executor = await UserService.get_user_by_id(order.executor_id)
+    from aiogram import Bot
+    bot: Bot = callback.bot
+
+    try:
+        await bot.send_message(
+            executor.telegram_id,
+            f"⚠️ Заказчик хочет отменить заказ #{order.unique_id}.\n\n"
+            f"Подтвердите или отклоните отмену в разделе 'Мои заказы'.",
+            reply_markup=get_main_menu_keyboard("executor"),
+        )
+    except Exception:
+        pass
+
+    await callback.message.edit_text(
+        f"⚠️ Запрос на отмену заказа #{order.unique_id} отправлен исполнителю.\n"
+        f"Ожидайте решения.",
+        reply_markup=get_main_menu_keyboard(user.role),
+    )
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("cancel_order_"))

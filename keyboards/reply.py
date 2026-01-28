@@ -106,3 +106,13 @@ def get_skip_keyboard() -> ReplyKeyboardMarkup:
         [KeyboardButton(text="⏭️ Пропустить")],
     ]
     return ReplyKeyboardMarkup(keyboard=buttons, resize_keyboard=True)
+
+
+def get_chat_exit_keyboard() -> ReplyKeyboardMarkup:
+    """
+    Клавиатура для выхода из режима чата.
+    """
+    buttons = [
+        [KeyboardButton(text="🚪 Выйти из чата")],
+    ]
+    return ReplyKeyboardMarkup(keyboard=buttons, resize_keyboard=True)

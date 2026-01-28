@@ -9,8 +9,9 @@ from keyboards import (
     get_role_selection_keyboard,
     get_main_menu_keyboard,
     get_back_to_menu_keyboard,
-    get_skip_keyboard
+    get_skip_keyboard,
 )
+from utils.helpers import humanize_time
 
 router = Router()
 
@@ -104,14 +105,22 @@ async def show_profile(callback: CallbackQuery, state: FSMContext):
         "executor": "Исполнитель",
         "admin": "Администратор"
     }
-    
+
+    last_online = "нет данных"
+    if getattr(user, "last_active", None):
+        try:
+            last_online = humanize_time(user.last_active)
+        except Exception:
+            last_online = "нет данных"
+
     await callback.message.edit_text(
         f"👤 Ваш профиль\n\n"
         f"🎭 Роль: {role_names.get(user.role, user.role)}\n"
         f"🆔 ID: {user.nickname}\n"
         f"⭐ Рейтинг: {user.rating:.2f}\n"
         f"📊 Всего заказов: {user.total_orders}\n"
-        f"✅ Завершено: {user.completed_orders}",
+        f"✅ Завершено: {user.completed_orders}\n"
+        f"🕒 Был в сети: {last_online}",
         reply_markup=get_main_menu_keyboard(user.role)
     )
     await callback.answer()
@@ -138,17 +147,23 @@ async def skip_action_handler(callback: CallbackQuery, state: FSMContext):
             )
         await callback.answer()
     elif current_state == OrderCreation.method_files:
-        await state.set_state(OrderCreation.estimated_price)
-        from keyboards import get_estimated_price_keyboard
+        # Переход к вводу желаемой цены/диапазона вместо фиксированных кнопок
+        await state.set_state(OrderCreation.price_input)
+        prompt_text = (
+            "💰 Сколько вы готовы заплатить за заказ?\n\n"
+            "Можно ввести одно число (например, 800) или диапазон (например, 700-1200 или \"от 500 до 1200\").\n"
+            "Минимальная цена: 100 ₽, максимальная: 15000 ₽.\n\n"
+            "Если затрудняетесь, укажите примерный коридор — это только ориентир для исполнителей."
+        )
         try:
             await callback.message.edit_text(
-                "💰 Выберите примерную цену за выполнение заказа:",
-                reply_markup=get_estimated_price_keyboard()
+                prompt_text,
+                reply_markup=get_back_to_menu_keyboard(),
             )
-        except:
+        except Exception:
             await callback.message.answer(
-                "💰 Выберите примерную цену за выполнение заказа:",
-                reply_markup=get_estimated_price_keyboard()
+                prompt_text,
+                reply_markup=get_back_to_menu_keyboard(),
             )
         await callback.answer()
     elif current_state == ExecutorPrice.price_comment:

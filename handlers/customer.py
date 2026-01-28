@@ -2,8 +2,9 @@ from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.fsm.context import FSMContext
 import json
+from typing import Optional, Tuple
 
-from services import UserService, OrderService
+from services import UserService, OrderService, BidService
 from states import OrderCreation
 from keyboards import (
     get_main_menu_keyboard,
@@ -12,8 +13,8 @@ from keyboards import (
     get_extras_keyboard,
     get_available_order_keyboard,
     get_back_to_menu_keyboard,
-    get_estimated_price_keyboard
 )
+from utils.price_calculator import suggest_price_range
 
 router = Router()
 
@@ -135,11 +136,30 @@ async def show_order_preview(message_or_callback, state: FSMContext, data: dict,
     
     method_files = data.get("method_files", [])
     preview_text += f"📎 Фотографий методичек: {len(method_files)}\n"
-    
-    estimated_price = data.get("estimated_price")
-    if estimated_price:
-        preview_text += f"💰 Примерная цена: {estimated_price} руб.\n"
-    
+
+    # Оригинальная цена/диапазон от заказчика
+    original_price: Optional[int] = data.get("original_price")
+    original_price_range: Optional[str] = data.get("original_price_range")
+
+    if original_price is not None:
+        preview_text += f"💰 Ваша цена: от {original_price} ₽\n"
+    elif original_price_range:
+        preview_text += f"💰 Ваш диапазон: ≈ {original_price_range} ₽\n"
+
+    # Подсказка по ориентировочной цене (не обязательна к использованию)
+    try:
+        suggested_low, suggested_high = suggest_price_range(
+            works_count=data["works_count"],
+            deadline_days=data["deadline_days"],
+        )
+        preview_text += (
+            f"\n📎 Ориентир по рынку: примерно {suggested_low}-{suggested_high} ₽ "
+            f"(это только рекомендация, вы сами задаёте цену).\n"
+        )
+    except Exception:
+        # Если что-то пойдет не так при подсчете, просто не показываем подсказку
+        pass
+
     preview_text += "\nℹ️ Фотографии увидят только исполнители, которые возьмут заказ."
     
     order_id = await OrderService.create_order(
@@ -148,7 +168,9 @@ async def show_order_preview(message_or_callback, state: FSMContext, data: dict,
         deadline_days=data["deadline_days"],
         comment=data.get("comment"),
         method_files=method_files,
-        estimated_price=estimated_price
+        estimated_price=None,
+        original_price_range=original_price_range,
+        original_price=original_price,
     )
     
     await state.update_data(order_id=order_id)
@@ -166,36 +188,74 @@ async def show_order_preview(message_or_callback, state: FSMContext, data: dict,
         )
 
 
-@router.callback_query(F.data.startswith("price_range_"))
-async def process_estimated_price(callback: CallbackQuery, state: FSMContext):
-    price_range = callback.data.replace("price_range_", "")
-    
-    if price_range == "5000_plus":
-        estimated_price = 5000
-    else:
-        parts = price_range.split("_")
-        estimated_price = int(parts[1])
-    
-    await state.update_data(estimated_price=estimated_price)
-    data = await state.get_data()
-    await show_order_preview(callback, state, data, callback.from_user.id)
-    await callback.answer()
+def _parse_price_input(text: str) -> Tuple[Optional[int], Optional[str]]:
+    """
+    Парсинг ввода цены от заказчика.
+
+    Возвращает кортеж (original_price, original_price_range).
+    - original_price: точная цена, если введено одно число.
+    - original_price_range: строка диапазона, если введён коридор.
+    """
+    sanitized = text.lower().replace("руб", "").replace("₽", "").strip()
+
+    # Попытка распарсить диапазон вида "от 500 до 1200" или "500-1200"
+    if "до" in sanitized or "-" in sanitized:
+        for sep in ["от", "до", "-", "—", " ", ","]:
+            sanitized = sanitized.replace(sep, " ")
+        parts = [p for p in sanitized.split() if p.isdigit()]
+        if len(parts) >= 2:
+            try:
+                low = int(parts[0])
+                high = int(parts[1])
+                if low > high:
+                    low, high = high, low
+                if 100 <= low <= 15000 and 100 <= high <= 15000:
+                    return None, f"{low}-{high}"
+            except ValueError:
+                pass
+
+    # Попытка интерпретировать как одно число
+    try:
+        value_str = "".join(ch for ch in sanitized if ch.isdigit())
+        if not value_str:
+            return None, None
+        value = int(value_str)
+        if 100 <= value <= 15000:
+            return value, None
+    except ValueError:
+        return None, None
+
+    return None, None
 
 
-@router.callback_query(F.data.startswith("price_range_"))
-async def process_estimated_price(callback: CallbackQuery, state: FSMContext):
-    price_range = callback.data.replace("price_range_", "")
-    
-    if price_range == "5000_plus":
-        estimated_price_text = "5000+"
-    else:
-        parts = price_range.split("_")
-        estimated_price_text = f"{parts[0]}-{parts[1]}"
-    
-    await state.update_data(estimated_price=estimated_price_text)
-    data = await state.get_data()
-    await show_order_preview(callback, state, data, callback.from_user.id)
-    await callback.answer()
+@router.message(OrderCreation.price_input)
+async def process_price_input(message: Message, state: FSMContext):
+    """
+    Обработка ввода желаемой цены или диапазона заказчиком.
+    """
+    try:
+        original_price, original_price_range = _parse_price_input(message.text or "")
+
+        if original_price is None and not original_price_range:
+            await message.answer(
+                "⚠️ Неверная цена.\n"
+                "Введите число от 100 до 15000 ₽ или диапазон, например: 700-1200 или \"от 500 до 1200\".",
+                reply_markup=get_back_to_menu_keyboard(),
+            )
+            return
+
+        await state.update_data(
+            original_price=original_price,
+            original_price_range=original_price_range,
+        )
+
+        data = await state.get_data()
+        await show_order_preview(message, state, data, message.from_user.id)
+    except Exception:
+        await message.answer(
+            "⚠️ Произошла ошибка при обработке цены. Попробуйте ещё раз.",
+            reply_markup=get_back_to_menu_keyboard(),
+        )
 
 
 @router.callback_query(F.data.startswith("order_extras_"))
@@ -353,8 +413,6 @@ async def show_my_orders(callback: CallbackQuery, state: FSMContext):
         "cancellation_requested": "Запрос на отмену"
     }
     
-    from keyboards import get_order_detail_keyboard
-    
     text = "📦 Ваши заказы:\n\n"
     buttons = []
     for order in orders:
@@ -366,12 +424,25 @@ async def show_my_orders(callback: CallbackQuery, state: FSMContext):
         if order.completed_works:
             text += f"Выполнено: {order.completed_works}/{order.works_count}\n"
         text += f"Срок: {order.deadline_days} дней\n\n"
-        buttons.append([
+
+        # Базовая кнопка управления заказом
+        row = [
             InlineKeyboardButton(
                 text=f"📋 {order.unique_id}",
                 callback_data=f"manage_order_{order.id}"
             )
-        ])
+        ]
+
+        # Если заказ ещё открыт (никто не выбран), даём возможность удалить его
+        if order.status == "pending" and not order.executor_id:
+            row.append(
+                InlineKeyboardButton(
+                    text="🗑 Удалить",
+                    callback_data=f"delete_order_full_{order.id}"
+                )
+            )
+
+        buttons.append(row)
     
     buttons.append([
         InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
@@ -381,3 +452,83 @@ async def show_my_orders(callback: CallbackQuery, state: FSMContext):
     
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("delete_order_full_"))
+async def delete_order_full(callback: CallbackQuery, state: FSMContext):
+    """
+    Подтверждение удаления открытого заказа заказчиком из меню 'Мои заказы'.
+    """
+    order_id = int(callback.data.split("_")[3])
+    order = await OrderService.get_order_by_id(order_id)
+    user = await UserService.get_user_by_telegram_id(callback.from_user.id)
+
+    if not order or not user or order.customer_id != user.id:
+        await callback.answer("Заказ не найден или у вас нет прав для его удаления.", show_alert=True)
+        return
+
+    if not (order.status == "pending" and not order.executor_id):
+        await callback.answer("Этот заказ уже нельзя удалить (он в работе или завершён).", show_alert=True)
+        return
+
+    confirm_keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ Да, удалить",
+                    callback_data=f"confirm_delete_order_{order_id}",
+                ),
+                InlineKeyboardButton(
+                    text="❌ Отмена",
+                    callback_data="back_to_menu",
+                ),
+            ]
+        ]
+    )
+
+    await callback.message.edit_text(
+        f"❗ Точно удалить заказ #{order.unique_id}?\n\n"
+        f"Все откликнувшиеся исполнители получат уведомление об удалении заказа.",
+        reply_markup=confirm_keyboard,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("confirm_delete_order_"))
+async def confirm_delete_order(callback: CallbackQuery, state: FSMContext):
+    """
+    Полное удаление заказа: заказ + все отклики + уведомление исполнителям.
+    """
+    from aiogram import Bot
+
+    order_id = int(callback.data.split("_")[2])
+    order = await OrderService.get_order_by_id(order_id)
+    user = await UserService.get_user_by_telegram_id(callback.from_user.id)
+
+    if not order or not user or order.customer_id != user.id:
+        await callback.answer("Заказ не найден или у вас нет прав для его удаления.", show_alert=True)
+        return
+
+    # Собираем всех исполнителей, которые откликались на заказ, до удаления откликов
+    executors_telegram_ids = await BidService.get_executor_ids_for_order(order_id)
+
+    # Удаляем отклики и сам заказ
+    await BidService.delete_bids_for_order(order_id)
+    await OrderService.delete_order(order_id)
+
+    bot: Bot = callback.bot
+    notify_text = f"⚠️ Заказ #{order.unique_id} был удалён создателем."
+
+    for executor_telegram_id in executors_telegram_ids:
+        try:
+            await bot.send_message(executor_telegram_id, notify_text)
+        except Exception:
+            # Не останавливаем процесс из-за ошибок доставки
+            pass
+
+    await callback.message.edit_text(
+        f"🗑 Заказ #{order.unique_id} и все отклики по нему удалены.",
+        reply_markup=get_main_menu_keyboard("customer"),
+    )
+    await callback.answer()
+    await state.clear()

@@ -13,6 +13,9 @@ class User:
     total_orders: int
     completed_orders: int
     created_at: datetime
+    last_active: datetime
+    daily_bids_count: int
+    daily_bids_date: Optional[str]
 
 
 @dataclass
@@ -41,6 +44,9 @@ class Order:
     ready_for_review: Optional[int]
     created_at: datetime
     updated_at: datetime
+    # Оригинальная оценка цены от заказчика
+    original_price_range: Optional[str]
+    original_price: Optional[int]
 
 
 @dataclass
@@ -52,3 +58,30 @@ class Review:
     rating: int
     comment: Optional[str]
     created_at: datetime
+
+
+@dataclass
+class Bid:
+    """Модель отклика исполнителя на заказ."""
+
+    id: int
+    order_id: int
+    executor_id: int
+    proposed_price: int
+    deadline_str: str
+    comment: Optional[str]
+    created_at: datetime
+    status: str
+
+
+@dataclass
+class ChatMessage:
+    """Сообщение анонимного чата по конкретному заказу."""
+
+    id: int
+    order_id: int
+    from_user_id: int
+    to_user_id: int
+    message_type: str
+    content: str
+    timestamp: datetime

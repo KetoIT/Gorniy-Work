@@ -9,6 +9,8 @@ from aiogram.enums import ParseMode
 from config import BOT_TOKEN
 from database import init_database
 from handlers import routers
+from middlewares.activity import ActivityMiddleware
+from middlewares.throttling import ThrottlingMiddleware
 
 
 async def main():
@@ -30,7 +32,11 @@ async def main():
         )
         storage = MemoryStorage()
         dp = Dispatcher(storage=storage)
-        
+
+        # Anti-spam и активность пользователей
+        dp.update.middleware(ThrottlingMiddleware(rate_limit=0.5))
+        dp.update.middleware(ActivityMiddleware())
+
         for router in routers:
             dp.include_router(router)
         

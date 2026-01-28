@@ -123,6 +123,9 @@ def get_available_order_keyboard(order_id: int) -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="📋 Посмотреть задание", callback_data=f"view_order_{order_id}")
         ],
         [
+            InlineKeyboardButton(text="💬 Откликнуться", callback_data=f"bid_start_{order_id}")
+        ],
+        [
             InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
         ]
     ]
@@ -132,7 +135,7 @@ def get_available_order_keyboard(order_id: int) -> InlineKeyboardMarkup:
 def get_order_view_keyboard(order_id: int) -> InlineKeyboardMarkup:
     buttons = [
         [
-            InlineKeyboardButton(text="✅ Взять заказ", callback_data=f"take_order_{order_id}"),
+            InlineKeyboardButton(text="💬 Откликнуться", callback_data=f"bid_start_{order_id}"),
             InlineKeyboardButton(text="❌ Отказаться", callback_data=f"refuse_order_{order_id}")
         ],
         [
@@ -218,6 +221,16 @@ def get_order_management_keyboard(order_id: int, role: str, status: str) -> Inli
                 InlineKeyboardButton(text="❌ Отменить заказ", callback_data=f"cancel_order_{order_id}")
             ])
     elif role == "customer":
+        if status == "pending":
+        # Для заказчика в статусе ожидания добавляем кнопку просмотра откликов
+            buttons.append([
+                InlineKeyboardButton(text="💬 Посмотреть отклики", callback_data=f"view_bids_{order_id}")
+            ])
+        # Для активных заказов добавляем кнопку запроса отмены
+        if status == "in_progress":
+            buttons.append([
+                InlineKeyboardButton(text="❌ Отказаться от заказа", callback_data=f"customer_request_cancel_{order_id}")
+            ])
         if status == "ready_for_review":
             buttons.append([
                 InlineKeyboardButton(text="✅ Подтвердить завершение", callback_data=f"confirm_completion_{order_id}"),
@@ -228,6 +241,12 @@ def get_order_management_keyboard(order_id: int, role: str, status: str) -> Inli
                 InlineKeyboardButton(text="✅ Подтвердить отмену", callback_data=f"confirm_cancel_{order_id}"),
                 InlineKeyboardButton(text="❌ Отклонить отмену", callback_data=f"reject_cancel_{order_id}")
             ])
+
+    # В рабочих статусах добавляем кнопку открытия чата для обеих ролей
+    if status in ("in_progress", "ready_for_review"):
+        buttons.append([
+            InlineKeyboardButton(text="💬 Открыть чат", callback_data=f"open_chat_{order_id}")
+        ])
     
     buttons.append([
         InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
@@ -249,25 +268,13 @@ def get_order_detail_keyboard(order_id: int, role: str, status: str) -> InlineKe
 
 
 def get_estimated_price_keyboard() -> InlineKeyboardMarkup:
+    """
+    Заглушка для старой клавиатуры с фиксированными диапазонами цены.
+
+    Логика выбора диапазона теперь реализована через текстовый ввод,
+    поэтому здесь оставляем только кнопку возврата в меню.
+    """
     buttons = [
-        [
-            InlineKeyboardButton(text="500-1000", callback_data="price_range_500_1000"),
-            InlineKeyboardButton(text="1000-1500", callback_data="price_range_1000_1500"),
-            InlineKeyboardButton(text="1500-2000", callback_data="price_range_1500_2000")
-        ],
-        [
-            InlineKeyboardButton(text="2000-2500", callback_data="price_range_2000_2500"),
-            InlineKeyboardButton(text="2500-3000", callback_data="price_range_2500_3000"),
-            InlineKeyboardButton(text="3000-3500", callback_data="price_range_3000_3500")
-        ],
-        [
-            InlineKeyboardButton(text="3500-4000", callback_data="price_range_3500_4000"),
-            InlineKeyboardButton(text="4000-4500", callback_data="price_range_4000_4500"),
-            InlineKeyboardButton(text="4500-5000", callback_data="price_range_4500_5000")
-        ],
-        [
-            InlineKeyboardButton(text="5000+", callback_data="price_range_5000_plus")
-        ],
         [
             InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
         ]
