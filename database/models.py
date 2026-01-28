@@ -44,6 +44,7 @@ class Order:
     ready_for_review: Optional[int]
     created_at: datetime
     updated_at: datetime
+    payment_status: Optional[str]
     # Оригинальная оценка цены от заказчика
     original_price_range: Optional[str]
     original_price: Optional[int]

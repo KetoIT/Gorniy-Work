@@ -136,7 +136,7 @@ async def show_order_preview(message_or_callback, state: FSMContext, data: dict,
     
     method_files = data.get("method_files", [])
     preview_text += f"📎 Фотографий методичек: {len(method_files)}\n"
-
+    
     # Оригинальная цена/диапазон от заказчика
     original_price: Optional[int] = data.get("original_price")
     original_price_range: Optional[str] = data.get("original_price_range")
@@ -159,7 +159,7 @@ async def show_order_preview(message_or_callback, state: FSMContext, data: dict,
     except Exception:
         # Если что-то пойдет не так при подсчете, просто не показываем подсказку
         pass
-
+    
     preview_text += "\nℹ️ Фотографии увидят только исполнители, которые возьмут заказ."
     
     order_id = await OrderService.create_order(
@@ -243,13 +243,13 @@ async def process_price_input(message: Message, state: FSMContext):
                 reply_markup=get_back_to_menu_keyboard(),
             )
             return
-
+    
         await state.update_data(
             original_price=original_price,
             original_price_range=original_price_range,
         )
 
-        data = await state.get_data()
+    data = await state.get_data()
         await show_order_preview(message, state, data, message.from_user.id)
     except Exception:
         await message.answer(

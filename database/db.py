@@ -49,6 +49,7 @@ async def init_database():
                 payment_details TEXT,
                 cancellation_requested INTEGER,
                 ready_for_review INTEGER DEFAULT 0,
+                payment_status TEXT DEFAULT 'pending',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (customer_id) REFERENCES users (id),
@@ -156,6 +157,12 @@ async def init_database():
 
         try:
             await db.execute("ALTER TABLE orders ADD COLUMN original_price INTEGER")
+        except:
+            pass
+
+        # Статус платежа по заказу: pending / paid / refunded
+        try:
+            await db.execute("ALTER TABLE orders ADD COLUMN payment_status TEXT DEFAULT 'pending'")
         except:
             pass
 

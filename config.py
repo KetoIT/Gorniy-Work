@@ -17,3 +17,26 @@ PRICES = {
     "stamp_small": 20,
 }
 
+# ---------------- Paritypay payment settings (scaffold) ----------------
+# Фактическая интеграция Paritypay (создание инвойсов, webhook и т.д.) будет
+# реализована позже. Сейчас только конфигурация и расчёт комиссии.
+
+# Базовый домен API
+PARITYPAY_API_BASE_URL = "https://api.paritypay.ru"
+
+# Секретный ключ №1 для генерации сигнатур исходящих запросов к API
+PARITYPAY_API_KEY = getenv("PARITYPAY_API_KEY")  # sk_...
+
+# Секретный ключ №2 для проверки webhook-сигнатур
+PARITYPAY_CALLBACK_SECRET = getenv("PARITYPAY_CALLBACK_SECRET")  # cb_...
+
+# Идентификатор магазина / кассы в Paritypay
+PARITYPAY_MERCHANT_ID = getenv("PARITYPAY_MERCHANT_ID")  # mid_...
+
+# Планируемая комиссия сервиса с заказчика (15%)
+PARITYPAY_CUSTOMER_COMMISSION_PERCENT = 15
+
+# Текущее ТЕСТОВОЕ поведение: фиксированная комиссия 1 ₽ поверх цены исполнителя
+PARITYPAY_TEST_FIXED_FEE = 1
+
+

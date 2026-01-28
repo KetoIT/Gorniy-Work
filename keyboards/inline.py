@@ -1,5 +1,5 @@
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-from typing import List
+from typing import List, Optional
 
 
 def get_role_selection_keyboard() -> InlineKeyboardMarkup:
@@ -204,54 +204,123 @@ def get_skip_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def get_order_management_keyboard(order_id: int, role: str, status: str) -> InlineKeyboardMarkup:
-    buttons = []
-    
+def get_order_management_keyboard(
+    order_id: int,
+    role: str,
+    status: str,
+    payment_status: Optional[str] = None,
+) -> InlineKeyboardMarkup:
+    """
+    Клавиатура управления заказом.
+
+    Для заказчика в статусе ready_for_review добавляем кнопку оплаты,
+    если заказ ещё не оплачен (payment_status != 'paid').
+    """
+    buttons: List[List[InlineKeyboardButton]] = []
+
     if role == "executor":
         if status == "in_progress":
-            buttons.append([
-                InlineKeyboardButton(text="📊 Указать прогресс", callback_data=f"set_progress_{order_id}")
-            ])
-            buttons.append([
-                InlineKeyboardButton(text="✅ Завершить заказ", callback_data=f"complete_order_{order_id}"),
-                InlineKeyboardButton(text="❌ Отменить заказ", callback_data=f"request_cancel_{order_id}")
-            ])
+            buttons.append(
+                [
+                    InlineKeyboardButton(
+                        text="📊 Указать прогресс",
+                        callback_data=f"set_progress_{order_id}",
+                    )
+                ]
+            )
+            buttons.append(
+                [
+                    InlineKeyboardButton(
+                        text="✅ Завершить заказ",
+                        callback_data=f"complete_order_{order_id}",
+                    ),
+                    InlineKeyboardButton(
+                        text="❌ Отменить заказ",
+                        callback_data=f"request_cancel_{order_id}",
+                    ),
+                ]
+            )
         elif status == "pending":
-            buttons.append([
-                InlineKeyboardButton(text="❌ Отменить заказ", callback_data=f"cancel_order_{order_id}")
-            ])
+            buttons.append(
+                [
+                    InlineKeyboardButton(
+                        text="❌ Отменить заказ",
+                        callback_data=f"cancel_order_{order_id}",
+                    )
+                ]
+            )
     elif role == "customer":
         if status == "pending":
-        # Для заказчика в статусе ожидания добавляем кнопку просмотра откликов
-            buttons.append([
-                InlineKeyboardButton(text="💬 Посмотреть отклики", callback_data=f"view_bids_{order_id}")
-            ])
+            # Для заказчика в статусе ожидания добавляем кнопку просмотра откликов
+            buttons.append(
+                [
+                    InlineKeyboardButton(
+                        text="💬 Посмотреть отклики",
+                        callback_data=f"view_bids_{order_id}",
+                    )
+                ]
+            )
         # Для активных заказов добавляем кнопку запроса отмены
         if status == "in_progress":
-            buttons.append([
-                InlineKeyboardButton(text="❌ Отказаться от заказа", callback_data=f"customer_request_cancel_{order_id}")
-            ])
+            buttons.append(
+                [
+                    InlineKeyboardButton(
+                        text="❌ Отказаться от заказа",
+                        callback_data=f"customer_request_cancel_{order_id}",
+                    )
+                ]
+            )
         if status == "ready_for_review":
-            buttons.append([
-                InlineKeyboardButton(text="✅ Подтвердить завершение", callback_data=f"confirm_completion_{order_id}"),
-                InlineKeyboardButton(text="❌ Отклонить", callback_data=f"reject_completion_{order_id}")
-            ])
+            # Кнопка оплаты доступна только если ещё не оплачен
+            if payment_status != "paid":
+                buttons.append(
+                    [
+                        InlineKeyboardButton(
+                            text="💳 Оплатить заказ",
+                            callback_data=f"pay_order_{order_id}",
+                        )
+                    ]
+                )
+            buttons.append(
+                [
+                    InlineKeyboardButton(
+                        text="✅ Подтвердить завершение",
+                        callback_data=f"confirm_completion_{order_id}",
+                    ),
+                    InlineKeyboardButton(
+                        text="❌ Отклонить",
+                        callback_data=f"reject_completion_{order_id}",
+                    ),
+                ]
+            )
         elif status == "cancellation_requested":
-            buttons.append([
-                InlineKeyboardButton(text="✅ Подтвердить отмену", callback_data=f"confirm_cancel_{order_id}"),
-                InlineKeyboardButton(text="❌ Отклонить отмену", callback_data=f"reject_cancel_{order_id}")
-            ])
+            buttons.append(
+                [
+                    InlineKeyboardButton(
+                        text="✅ Подтвердить отмену",
+                        callback_data=f"confirm_cancel_{order_id}",
+                    ),
+                    InlineKeyboardButton(
+                        text="❌ Отклонить отмену",
+                        callback_data=f"reject_cancel_{order_id}",
+                    ),
+                ]
+            )
 
     # В рабочих статусах добавляем кнопку открытия чата для обеих ролей
     if status in ("in_progress", "ready_for_review"):
-        buttons.append([
-            InlineKeyboardButton(text="💬 Открыть чат", callback_data=f"open_chat_{order_id}")
-        ])
-    
-    buttons.append([
-        InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")
-    ])
-    
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    text="💬 Открыть чат", callback_data=f"open_chat_{order_id}"
+                )
+            ]
+        )
+
+    buttons.append(
+        [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_to_menu")]
+    )
+
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 

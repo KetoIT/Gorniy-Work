@@ -105,7 +105,7 @@ async def show_profile(callback: CallbackQuery, state: FSMContext):
         "executor": "Исполнитель",
         "admin": "Администратор"
     }
-
+    
     last_online = "нет данных"
     if getattr(user, "last_active", None):
         try:

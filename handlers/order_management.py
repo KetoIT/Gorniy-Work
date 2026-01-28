@@ -12,6 +12,8 @@ from keyboards import (
     get_order_detail_keyboard,
     get_back_to_menu_keyboard,
 )
+from services.paritypay_service import calculate_customer_amount_for_payment
+from services.order_service import PAYMENT_STATUS_PAID
 
 router = Router()
 
@@ -34,9 +36,16 @@ async def manage_order_detail(callback: CallbackQuery, state: FSMContext):
         "completed": "Завершен",
         "cancelled": "Отменен",
         "ready_for_review": "Готов к подтверждению",
-        "cancellation_requested": "Запрос на отмену"
+        "cancellation_requested": "Запрос на отмену",
     }
-    
+
+    payment_status_names = {
+        "pending": "Ожидает оплаты",
+        "paid": "Оплачен",
+        "refunded": "Возврат средств",
+        None: "Не указан",
+    }
+
     text = f"📋 Заказ #{order.unique_id}\n\n"
     text += f"Статус: {status_names.get(order.status, order.status)}\n"
     text += f"Работ: {order.works_count}\n"
@@ -45,7 +54,14 @@ async def manage_order_detail(callback: CallbackQuery, state: FSMContext):
         text += f"Выполнено: {order.completed_works}/{order.works_count}\n"
     
     if order.executor_price:
-        text += f"💰 Цена: {order.executor_price} руб.\n"
+        text += f"💰 Цена исполнителя: {order.executor_price} руб.\n"
+
+        # Для заказчика в статусе ready_for_review показываем сумму к оплате (с комиссией)
+        if user.role == "customer" and order.status == "ready_for_review":
+            pay_amount = calculate_customer_amount_for_payment(
+                order.executor_price, test_mode=True
+            )
+            text += f"💳 К оплате (тест): {pay_amount} руб. (включая комиссию 1 ₽)\n"
     
     if order.deadline:
         deadline_text = "Не установлен"
@@ -59,7 +75,12 @@ async def manage_order_detail(callback: CallbackQuery, state: FSMContext):
         else:
             deadline_text = order.deadline.strftime('%d.%m.%Y %H:%M')
         text += f"📅 Дедлайн: {deadline_text}\n"
-    
+    # Статус оплаты
+    text += (
+        f"💰 Статус оплаты: "
+        f"{payment_status_names.get(getattr(order, 'payment_status', None), 'Неизвестно')}\n"
+    )
+
     if order.status == "ready_for_review" and user.role == "customer":
         if order.completion_comment:
             text += f"\n💬 Комментарий: {order.completion_comment}\n"
@@ -67,10 +88,12 @@ async def manage_order_detail(callback: CallbackQuery, state: FSMContext):
             text += f"📍 Где передать: {order.completion_location}\n"
         if order.payment_details:
             text += f"💳 Реквизиты: {order.payment_details}\n"
-    
+
     await callback.message.edit_text(
         text,
-        reply_markup=get_order_management_keyboard(order_id, user.role, order.status)
+        reply_markup=get_order_management_keyboard(
+            order_id, user.role, order.status, getattr(order, "payment_status", None)
+        ),
     )
     await callback.answer()
 
@@ -93,7 +116,9 @@ async def view_bids(callback: CallbackQuery, state: FSMContext):
     if not bids:
         await callback.message.edit_text(
             "Пока нет откликов на этот заказ.",
-            reply_markup=get_order_management_keyboard(order_id, user.role, order.status),
+            reply_markup=get_order_management_keyboard(
+                order_id, user.role, order.status, getattr(order, "payment_status", None)
+            ),
         )
         await callback.answer()
         return
@@ -344,7 +369,12 @@ async def confirm_completion(callback: CallbackQuery, state: FSMContext):
     if not order or order.customer_id != user.id or order.status != "ready_for_review":
         await callback.answer("Заказ не найден или недоступен.", show_alert=True)
         return
-    
+
+    # Требуем предварительную оплату заказа
+    if getattr(order, "payment_status", None) != PAYMENT_STATUS_PAID:
+        await callback.answer("Сначала оплатите заказ через кнопку 💳 Оплатить заказ.", show_alert=True)
+        return
+
     await OrderService.complete_order(order_id)
     await UserService.increment_order_stats(user.id, completed=True)
     
@@ -359,6 +389,56 @@ async def confirm_completion(callback: CallbackQuery, state: FSMContext):
     )
     await callback.answer()
     await state.clear()
+
+
+@router.callback_query(F.data.startswith("pay_order_"))
+async def pay_order(callback: CallbackQuery, state: FSMContext):
+    """
+    Тестовый сценарий оплаты заказа:
+    - считает сумму к оплате (executor_price + 1 ₽),
+    - помечает заказ как оплаченный (payment_status = 'paid'),
+    - предлагает затем подтвердить завершение.
+
+    Реальных запросов к Paritypay и обработки webhook здесь нет.
+    """
+    await state.clear()
+    order_id = int(callback.data.split("_")[2])
+    user = await UserService.get_user_by_telegram_id(callback.from_user.id)
+    order = await OrderService.get_order_by_id(order_id)
+
+    if not order or not user or order.customer_id != user.id:
+        await callback.answer("Заказ не найден или недоступен.", show_alert=True)
+        return
+
+    if order.status != "ready_for_review":
+        await callback.answer("Оплатить можно только заказ, готовый к подтверждению.", show_alert=True)
+        return
+
+    if getattr(order, "payment_status", None) == PAYMENT_STATUS_PAID:
+        await callback.answer("Заказ уже отмечен как оплаченный.", show_alert=True)
+        return
+
+    if not order.executor_price:
+        await callback.answer("Для заказа не указана цена исполнителя.", show_alert=True)
+        return
+
+    pay_amount = calculate_customer_amount_for_payment(
+        order.executor_price, test_mode=True
+    )
+
+    # Здесь мы просто сразу считаем, что заказ оплачен (тестовый режим)
+    await OrderService.mark_order_paid(order_id)
+
+    await callback.message.edit_text(
+        f"💳 Заказ #{order.unique_id} отмечен как оплаченный.\n\n"
+        f"Сумма к оплате (тест): {pay_amount} руб.\n"
+        f"(Цена исполнителя {order.executor_price} руб. + комиссия 1 ₽)\n\n"
+        f"Теперь вы можете подтвердить завершение заказа.",
+        reply_markup=get_order_management_keyboard(
+            order_id, "customer", order.status, PAYMENT_STATUS_PAID
+        ),
+    )
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("reject_completion_"))

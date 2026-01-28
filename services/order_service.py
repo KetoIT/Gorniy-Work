@@ -7,6 +7,12 @@ from config import DATABASE_PATH
 from datetime import datetime, timedelta
 
 
+# Статусы оплаты заказа через внешнюю платёжную систему (Paritypay)
+PAYMENT_STATUS_PENDING = "pending"   # счёт выставлен / ожидает оплаты
+PAYMENT_STATUS_PAID = "paid"         # заказ оплачен заказчиком
+PAYMENT_STATUS_REFUNDED = "refunded" # деньги возвращены (на будущее)
+
+
 class OrderService:
     @staticmethod
     async def create_order(
@@ -306,5 +312,21 @@ class OrderService:
                 WHERE id = ?
                 """,
                 (executor_id, order_id)
+            )
+            await db.commit()
+
+    @staticmethod
+    async def mark_order_paid(order_id: int):
+        """
+        Отметить заказ как оплаченный (payment_status = 'paid').
+
+        Реальная интеграция с Paritypay (webhook, проверка статуса PAID и т.п.)
+        будет вызовом этого метода после успешной оплаты.
+        Сейчас он используется напрямую из хендлера "Оплатить заказ" (тестовый сценарий).
+        """
+        async with aiosqlite.connect(DATABASE_PATH) as db:
+            await db.execute(
+                "UPDATE orders SET payment_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (PAYMENT_STATUS_PAID, order_id),
             )
             await db.commit()

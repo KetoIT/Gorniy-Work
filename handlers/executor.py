@@ -53,7 +53,7 @@ async def show_available_orders(callback: CallbackQuery, state: FSMContext):
                 "gost": "Оформление по ГОСТ",
             }
             extras_text = f" | {', '.join([extras_names.get(e, e) for e in extras])}"
-
+        
         # Отображение исходной цены/диапазона от заказчика
         price_text = ""
         if getattr(order, "original_price_range", None):
