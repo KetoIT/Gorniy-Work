@@ -1,7 +1,7 @@
 from typing import List, Optional, Dict, Tuple
 import time
 
-from aiogram import Router, F
+from aiogram import Router, F, Bot
 from aiogram.types import Message, CallbackQuery, ReplyKeyboardRemove, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.fsm.context import FSMContext
 
@@ -9,6 +9,7 @@ from services import UserService, OrderService, ChatService
 from states import ChatMode
 from keyboards import get_back_to_menu_keyboard, get_main_menu_keyboard
 from keyboards.reply import get_chat_exit_keyboard
+from utils.chat_cleaner import delete_previous_bot_message, save_bot_message_id, add_to_chat_history, clear_chat_history
 
 router = Router()
 
@@ -69,44 +70,52 @@ async def open_chat(callback: CallbackQuery, state: FSMContext):
     # Отмечаем пользователя как активного в чате по этому заказу
     _ACTIVE_CHAT_USERS[(user.id, order_id)] = time.time()
 
-    # Загружаем последние сообщения и отправляем их как реальные сообщения чата
-    recent_messages = await ChatService.get_recent_messages(order_id, limit=10)
+    # Удаляем предыдущее сообщение бота
+    await delete_previous_bot_message(callback.bot, callback.message.chat.id, state)
 
-    await callback.message.answer(
+    # Показываем историю чата
+    recent_messages = await ChatService.get_recent_messages(order_id, limit=10)
+    if recent_messages:
+        history_msg = await callback.message.answer("� История чата:")
+        await add_to_chat_history(history_msg.message_id, state)
+
+        role_map = {
+            order.customer_id: "Заказчик",
+            order.executor_id: "Исполнитель",
+        }
+
+        for msg in recent_messages:
+            sender_role = role_map.get(msg.from_user_id, "Участник")
+            prefix = f"{sender_role}: "
+
+            if msg.content_type == "text":
+                text = f"{prefix}{msg.content}"
+            elif msg.content_type == "photo":
+                text = f"{prefix}[Фото]"
+            elif msg.content_type == "document":
+                text = f"{prefix}[Файл]"
+            else:
+                text = f"{prefix}[Сообщение]"
+
+            sent_msg = await callback.message.answer(text)
+            await add_to_chat_history(sent_msg.message_id, state)
+
+    # Основное сообщение чата
+    chat_msg = await callback.message.answer(
         f"💬 Чат по заказу #{order.unique_id}\n\n"
         f"Напишите сообщение (текст, фото или файл).\n"
         f"Для выхода нажмите кнопку «🚪 Выйти из чата».",
         reply_markup=get_chat_exit_keyboard(),
     )
+    await save_bot_message_id(chat_msg, state)
 
-    role_map = {
-        order.customer_id: "Заказчик",
-        order.executor_id: "Исполнитель",
-    }
-
-    for msg in recent_messages:
-        sender_role = role_map.get(msg.from_user_id, "Участник")
-        prefix = f"{sender_role}: "
-
-        if msg.message_type == "text":
-            await callback.message.answer(prefix + msg.content)
-        elif msg.message_type == "photo":
-            await callback.message.answer_photo(
-                msg.content,
-                caption=prefix,
-            )
-        else:
-            await callback.message.answer_document(
-                msg.content,
-                caption=prefix,
-            )
     await callback.answer()
 
 
 @router.message(ChatMode.active, F.text == "🚪 Выйти из чата")
 async def exit_chat_command(message: Message, state: FSMContext):
     """
-    Выход из режима чата по кнопке.
+    Выход из режима чата по кнопке с очисткой истории.
     """
     data = await state.get_data()
     order_id = data.get("order_id")
@@ -116,23 +125,24 @@ async def exit_chat_command(message: Message, state: FSMContext):
     if user and order_id:
         _ACTIVE_CHAT_USERS.pop((user.id, order_id), None)
 
+    # Очищаем историю сообщений бота в этом чате
+    await clear_chat_history(message.bot, message.chat.id, state)
+
     await state.clear()
 
     if not user:
-        await message.answer(
+        final_msg = await message.answer(
             "Вы вышли из чата.",
             reply_markup=ReplyKeyboardRemove(),
         )
+        await save_bot_message_id(final_msg, state)
         return
 
-    await message.answer(
-        "Вы вышли из чата.\nВозвращаемся в главное меню.",
-        reply_markup=ReplyKeyboardRemove(),
-    )
-    await message.answer(
+    final_msg = await message.answer(
         "👋 Главное меню:",
         reply_markup=get_main_menu_keyboard(user.role),
     )
+    await save_bot_message_id(final_msg, state)
 
 
 @router.message(ChatMode.active)
@@ -286,11 +296,21 @@ async def chat_message(message: Message, state: FSMContext):
                 preview = (message.caption or "[фото]")
             else:
                 preview = (message.caption or "[файл]")
+            
+            # Добавляем время последнего посещения отправителя
+            sender_last_online = ""
+            if getattr(user, "last_active", None):
+                try:
+                    from utils.helpers import humanize_time
+                    sender_last_online = f"\n🕒 {sender_role} был в сети: {humanize_time(user.last_active)}"
+                except Exception:
+                    pass
 
             notify_text = (
                 f"Вам написал {sender_role} по заказу #{order.unique_id} "
                 f"({subject}, {price_text}):\n"
                 f"{preview}"
+                f"{sender_last_online}"
             )
 
             keyboard = InlineKeyboardMarkup(

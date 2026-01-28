@@ -12,7 +12,11 @@ from .inline import (
     get_skip_keyboard,
     get_estimated_price_keyboard,
     get_order_management_keyboard,
-    get_order_detail_keyboard
+    get_order_detail_keyboard,
+    get_review_keyboard,
+    get_rating_keyboard,
+    get_profile_keyboard,
+    get_payment_method_keyboard
 )
 
 __all__ = [
@@ -29,5 +33,9 @@ __all__ = [
     "get_skip_keyboard",
     "get_estimated_price_keyboard",
     "get_order_management_keyboard",
-    "get_order_detail_keyboard"
+    "get_order_detail_keyboard",
+    "get_review_keyboard",
+    "get_rating_keyboard",
+    "get_profile_keyboard",
+    "get_payment_method_keyboard"
 ]

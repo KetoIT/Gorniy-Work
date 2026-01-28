@@ -61,24 +61,24 @@ class OrderService:
         async with aiosqlite.connect(DATABASE_PATH) as db:
             def row_factory(cursor, row):
                 row_list = list(row)
-                if row_list[15]:
+
+                def _try_parse_dt(idx: int) -> None:
+                    if idx >= len(row_list):
+                        return
+                    value = row_list[idx]
+                    if not value or not isinstance(value, str):
+                        return
                     try:
-                        if isinstance(row_list[15], str):
-                            row_list[15] = datetime.fromisoformat(row_list[15].replace('Z', '+00:00'))
-                    except:
+                        row_list[idx] = datetime.fromisoformat(value.replace('Z', '+00:00'))
+                    except Exception:
                         pass
-                if row_list[16]:
-                    try:
-                        if isinstance(row_list[16], str):
-                            row_list[16] = datetime.fromisoformat(row_list[16].replace('Z', '+00:00'))
-                    except:
-                        pass
-                if row_list[17]:
-                    try:
-                        if isinstance(row_list[17], str):
-                            row_list[17] = datetime.fromisoformat(row_list[17].replace('Z', '+00:00'))
-                    except:
-                        pass
+
+                # deadline
+                _try_parse_dt(15)
+                # created_at / updated_at (по схеме таблицы orders)
+                _try_parse_dt(23)
+                _try_parse_dt(24)
+
                 return Order(*row_list)
             
             db.row_factory = row_factory
@@ -161,6 +161,20 @@ class OrderService:
             await db.execute(
                 "UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (status, order_id)
+            )
+            await db.commit()
+
+    @staticmethod
+    async def cancel_order(order_id: int):
+        """Отменить заказ (админский сценарий)."""
+        async with aiosqlite.connect(DATABASE_PATH) as db:
+            await db.execute(
+                """
+                UPDATE orders
+                SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (order_id,),
             )
             await db.commit()
     
@@ -312,21 +326,5 @@ class OrderService:
                 WHERE id = ?
                 """,
                 (executor_id, order_id)
-            )
-            await db.commit()
-
-    @staticmethod
-    async def mark_order_paid(order_id: int):
-        """
-        Отметить заказ как оплаченный (payment_status = 'paid').
-
-        Реальная интеграция с Paritypay (webhook, проверка статуса PAID и т.п.)
-        будет вызовом этого метода после успешной оплаты.
-        Сейчас он используется напрямую из хендлера "Оплатить заказ" (тестовый сценарий).
-        """
-        async with aiosqlite.connect(DATABASE_PATH) as db:
-            await db.execute(
-                "UPDATE orders SET payment_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (PAYMENT_STATUS_PAID, order_id),
             )
             await db.commit()

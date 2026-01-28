@@ -71,6 +71,50 @@ class UserService:
                     (avg_rating, user_id)
                 )
                 await db.commit()
+
+    @staticmethod
+    async def update_card_number(user_id: int, card_number: str):
+        async with aiosqlite.connect(DATABASE_PATH) as db:
+            await db.execute(
+                "UPDATE users SET card_number = ? WHERE id = ?",
+                (card_number, user_id)
+            )
+            await db.commit()
+
+    @staticmethod
+    async def get_card_number(user_id: int) -> Optional[str]:
+        async with aiosqlite.connect(DATABASE_PATH) as db:
+            cursor = await db.execute(
+                "SELECT card_number FROM users WHERE id = ?",
+                (user_id,)
+            )
+            row = await cursor.fetchone()
+            return row[0] if row and row[0] else None
+
+    @staticmethod
+    async def update_payment_info(user_id: int, payment_method: str, card_number: Optional[str] = None, bank_name: Optional[str] = None):
+        async with aiosqlite.connect(DATABASE_PATH) as db:
+            await db.execute(
+                "UPDATE users SET payment_method = ?, card_number = ?, bank_name = ? WHERE id = ?",
+                (payment_method, card_number, bank_name, user_id)
+            )
+            await db.commit()
+
+    @staticmethod
+    async def get_payment_info(user_id: int) -> Optional[dict]:
+        async with aiosqlite.connect(DATABASE_PATH) as db:
+            cursor = await db.execute(
+                "SELECT payment_method, card_number, bank_name FROM users WHERE id = ?",
+                (user_id,)
+            )
+            row = await cursor.fetchone()
+            if row:
+                return {
+                    "payment_method": row[0],
+                    "card_number": row[1],
+                    "bank_name": row[2]
+                }
+            return None
     
     @staticmethod
     async def increment_order_stats(user_id: int, completed: bool = False):

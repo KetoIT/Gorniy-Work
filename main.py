@@ -11,6 +11,7 @@ from database import init_database
 from handlers import routers
 from middlewares.activity import ActivityMiddleware
 from middlewares.throttling import ThrottlingMiddleware
+from services.paritypay_test import start_payment_watcher
 
 
 async def main():
@@ -39,9 +40,11 @@ async def main():
 
         for router in routers:
             dp.include_router(router)
-        
+
         await bot.delete_webhook(drop_pending_updates=True)
         logger.info("Bot started, polling...")
+        
+        asyncio.create_task(start_payment_watcher(bot))
         
         await dp.start_polling(
             bot,

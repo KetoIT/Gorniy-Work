@@ -182,5 +182,44 @@ async def init_database():
             await db.execute("ALTER TABLE users ADD COLUMN daily_bids_date TEXT")
         except:
             pass
+
+        # ---------------- Paritypay invoice fields ----------------
+        # Храним id инвойса, ссылку, последний статус и сумму инвойса.
+        try:
+            await db.execute("ALTER TABLE orders ADD COLUMN paritypay_invoice_id TEXT")
+        except:
+            pass
+
+        try:
+            await db.execute("ALTER TABLE orders ADD COLUMN paritypay_invoice_url TEXT")
+        except:
+            pass
+
+        try:
+            await db.execute("ALTER TABLE orders ADD COLUMN paritypay_invoice_status TEXT")
+        except:
+            pass
+
+        try:
+            await db.execute("ALTER TABLE orders ADD COLUMN paritypay_invoice_amount INTEGER")
+        except:
+            pass
+
+        # ---------------- Executor card number ----------------
+        try:
+            await db.execute("ALTER TABLE users ADD COLUMN card_number TEXT")
+        except:
+            pass
+
+        # ---------------- Payment method and bank ----------------
+        try:
+            await db.execute("ALTER TABLE users ADD COLUMN payment_method TEXT")
+        except:
+            pass
+
+        try:
+            await db.execute("ALTER TABLE users ADD COLUMN bank_name TEXT")
+        except:
+            pass
         
         await db.commit()

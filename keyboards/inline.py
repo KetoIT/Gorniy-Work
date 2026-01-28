@@ -12,6 +12,48 @@ def get_role_selection_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
+def get_profile_keyboard(role: str) -> InlineKeyboardMarkup:
+    """Клавиатура для профиля. Для исполнителей добавляет кнопку редактирования карты."""
+    buttons = [
+        [InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_menu")]
+    ]
+    
+    if role == "executor":
+        buttons.insert(0, [InlineKeyboardButton(text="✏️ Изменить реквизиты", callback_data="profile_edit_payment")])
+    
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_review_keyboard(order_id: int, executor_id: int) -> InlineKeyboardMarkup:
+    """Клавиатура для предложения оставить отзыв после завершения заказа."""
+    buttons = [
+        [
+            InlineKeyboardButton(text="⭐ Оставить отзыв", callback_data=f"review_order_{order_id}_{executor_id}"),
+            InlineKeyboardButton(text="⏭️ Пропустить", callback_data=f"skip_review_{order_id}")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_payment_method_keyboard() -> InlineKeyboardMarkup:
+    """Клавиатура для выбора способа вывода средств."""
+    buttons = [
+        [
+            InlineKeyboardButton(text="📱 СБП", callback_data="payment_method_sbp"),
+            InlineKeyboardButton(text="💳 Карта", callback_data="payment_method_card")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_rating_keyboard() -> InlineKeyboardMarkup:
+    """Клавиатура для выбора оценки от 1 до 10."""
+    buttons = []
+    for i in range(1, 11):
+        buttons.append([InlineKeyboardButton(text=f"{i}/10", callback_data=f"rating_{i}")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
 def get_main_menu_keyboard(role: str) -> InlineKeyboardMarkup:
     if role == "customer":
         buttons = [

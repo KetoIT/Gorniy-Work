@@ -614,6 +614,17 @@ async def show_my_orders(callback: CallbackQuery, state: FSMContext):
                 deadline_text = order.deadline.strftime('%d.%m.%Y %H:%M')
             text += f"📅 Дедлайн: {deadline_text}\n"
         
+        # Показываем время последнего посещения заказчика для заказов в работе
+        if order.status == "in_progress" and order.customer_id:
+            customer = await UserService.get_user_by_id(order.customer_id)
+            if customer and getattr(customer, "last_active", None):
+                try:
+                    from utils.helpers import humanize_time
+                    last_online = humanize_time(customer.last_active)
+                    text += f"🕒 Заказчик был в сети: {last_online}\n"
+                except Exception:
+                    pass
+        
         text += "\n"
 
         row = [

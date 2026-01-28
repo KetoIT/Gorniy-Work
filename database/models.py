@@ -16,6 +16,9 @@ class User:
     last_active: datetime
     daily_bids_count: int
     daily_bids_date: Optional[str]
+    card_number: Optional[str] = None
+    payment_method: Optional[str] = None  # 'sbp' или 'card'
+    bank_name: Optional[str] = None
 
 
 @dataclass
@@ -42,12 +45,18 @@ class Order:
     payment_details: Optional[str]
     cancellation_requested: Optional[int]
     ready_for_review: Optional[int]
+    payment_status: Optional[str]
     created_at: datetime
     updated_at: datetime
-    payment_status: Optional[str]
     # Оригинальная оценка цены от заказчика
     original_price_range: Optional[str]
     original_price: Optional[int]
+
+    # Paritypay invoice fields
+    paritypay_invoice_id: Optional[str]
+    paritypay_invoice_url: Optional[str]
+    paritypay_invoice_status: Optional[str]
+    paritypay_invoice_amount: Optional[int]
 
 
 @dataclass

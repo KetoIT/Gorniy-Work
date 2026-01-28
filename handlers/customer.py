@@ -249,7 +249,7 @@ async def process_price_input(message: Message, state: FSMContext):
             original_price_range=original_price_range,
         )
 
-    data = await state.get_data()
+        data = await state.get_data()
         await show_order_preview(message, state, data, message.from_user.id)
     except Exception:
         await message.answer(
@@ -308,17 +308,18 @@ async def extras_done(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data.startswith("order_confirm_"))
 async def confirm_order(callback: CallbackQuery, state: FSMContext):
-    from aiogram import Bot
-    import asyncio
-    
     order_id = int(callback.data.split("_")[2])
     order = await OrderService.get_order_by_id(order_id)
-    
+
     if not order:
         await callback.answer("Заказ не найден!", show_alert=True)
         return
-    
+
     await OrderService.confirm_order(order_id)
+
+    # Рассылка уведомлений исполнителям о новом заказе
+    from aiogram import Bot
+    import asyncio
     
     executors = await OrderService.get_all_executors()
     bot: Bot = callback.bot
@@ -356,10 +357,14 @@ async def confirm_order(callback: CallbackQuery, state: FSMContext):
     
     if executors:
         await asyncio.gather(*[send_to_executor(eid) for eid in executors], return_exceptions=True)
-    
+
+    # Показываем заказчику только комментарий (если есть)
+    msg_parts = []
+    if order.comment:
+        msg_parts.append(f"💬 Комментарий: {order.comment}")
+
     await callback.message.edit_text(
-        f"✅ Заказ #{order.unique_id} подтвержден и отправлен в доску!\n\n"
-        f"Все исполнители получили уведомление о новом заказе.",
+        "\n".join(msg_parts) if msg_parts else "✅ Заказ подтверждён.",
         reply_markup=get_main_menu_keyboard("customer")
     )
     await callback.answer()
@@ -423,7 +428,18 @@ async def show_my_orders(callback: CallbackQuery, state: FSMContext):
         )
         if order.completed_works:
             text += f"Выполнено: {order.completed_works}/{order.works_count}\n"
-        text += f"Срок: {order.deadline_days} дней\n\n"
+        text += f"Срок: {order.deadline_days} дней\n"
+        
+        # Показываем время последнего посещения исполнителя для заказов в работе
+        if order.status == "in_progress" and order.executor_id:
+            executor = await UserService.get_user_by_id(order.executor_id)
+            if executor and getattr(executor, "last_active", None):
+                try:
+                    from utils.helpers import humanize_time
+                    last_online = humanize_time(executor.last_active)
+                    text += f"🕒 Исполнитель был в сети: {last_online}\n"
+                except Exception:
+                    pass
 
         # Базовая кнопка управления заказом
         row = [
@@ -501,7 +517,7 @@ async def confirm_delete_order(callback: CallbackQuery, state: FSMContext):
     """
     from aiogram import Bot
 
-    order_id = int(callback.data.split("_")[2])
+    order_id = int(callback.data.split("_")[3])
     order = await OrderService.get_order_by_id(order_id)
     user = await UserService.get_user_by_telegram_id(callback.from_user.id)
 
