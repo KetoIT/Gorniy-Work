@@ -1,6 +1,7 @@
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.fsm.context import FSMContext
+from aiogram.exceptions import TelegramBadRequest
 import json
 from typing import Optional, Tuple
 
@@ -401,10 +402,14 @@ async def show_my_orders(callback: CallbackQuery, state: FSMContext):
     orders = await OrderService.get_user_orders(user.id, user.role)
     
     if not orders:
-        await callback.message.edit_text(
-            "У вас пока нет заказов.",
-            reply_markup=get_main_menu_keyboard(user.role)
-        )
+        try:
+            await callback.message.edit_text(
+                "У вас пока нет заказов.",
+                reply_markup=get_main_menu_keyboard(user.role)
+            )
+        except TelegramBadRequest as e:
+            if "message is not modified" not in str(e).lower():
+                raise
         await callback.answer()
         return
     
@@ -466,7 +471,11 @@ async def show_my_orders(callback: CallbackQuery, state: FSMContext):
     
     keyboard = InlineKeyboardMarkup(inline_keyboard=buttons)
     
-    await callback.message.edit_text(text, reply_markup=keyboard)
+    try:
+        await callback.message.edit_text(text, reply_markup=keyboard)
+    except TelegramBadRequest as e:
+        if "message is not modified" not in str(e).lower():
+            raise
     await callback.answer()
 
 

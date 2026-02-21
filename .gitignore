@@ -8,6 +8,7 @@ env/
 ENV/
 .venv
 *.db
+bot.lock
 .env
 .DS_Store
 *.log
