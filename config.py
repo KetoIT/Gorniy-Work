@@ -2,13 +2,14 @@ from os import getenv
 from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv()
+# Загружаем .env из папки проекта, а не из текущей директории (важно для Docker/разных cwd)
+_PROJECT_ROOT = Path(__file__).resolve().parent
+load_dotenv(_PROJECT_ROOT / ".env")
 
 BOT_TOKEN = getenv("BOT_TOKEN")
 ADMIN_IDS = [int(admin_id) for admin_id in getenv("ADMIN_IDS", "").split(",") if admin_id]
 
-# Абсолютный путь к БД: рядом с папкой config (корень проекта), чтобы не зависеть от текущей директории при запуске
-_PROJECT_ROOT = Path(__file__).resolve().parent
+# Абсолютный путь к БД: рядом с папкой config (корень проекта)
 DATABASE_PATH = str(_PROJECT_ROOT / "bot.db")
 
 PRICES = {
