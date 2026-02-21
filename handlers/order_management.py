@@ -85,12 +85,20 @@ async def manage_order_detail(callback: CallbackQuery, state: FSMContext):
     )
 
     if order.status == "ready_for_review" and user.role == "customer":
+        payment_status = getattr(order, "payment_status", None)
+        
+        # Показываем комментарий всегда
         if order.completion_comment:
-            text += f"\n💬 Комментарий: {order.completion_comment}\n"
-        if order.completion_location:
-            text += f"📍 Где передать: {order.completion_location}\n"
-        if order.payment_details:
-            text += f"💳 Реквизиты: {order.payment_details}\n"
+            text += f"\n💬 Комментарий исполнителя: {order.completion_comment}\n"
+        
+        # Место и время показываем только после оплаты комиссии
+        if payment_status == PAYMENT_STATUS_PAID:
+            if order.completion_location:
+                text += f"📍 Где забрать работы: {order.completion_location}\n"
+            if order.payment_details:  # здесь хранится время передачи
+                text += f"⏰ Время передачи: {order.payment_details}\n"
+        else:
+            text += f"\n💡 После оплаты комиссии вам будет доступна информация о месте и времени передачи работ.\n"
 
     await callback.message.edit_text(
         text,
@@ -308,7 +316,7 @@ async def complete_order_start(callback: CallbackQuery, state: FSMContext):
     await state.set_state(OrderCompletion.completion_comment)
     await state.update_data(order_id=order_id)
     await callback.message.edit_text(
-        "💬 Напишите комментарий (где и кто передаст работы и время):",
+        "💬 Напишите комментарий к выполненной работе:",
         reply_markup=get_back_to_menu_keyboard()
     )
     await callback.answer()
@@ -325,14 +333,82 @@ async def process_completion_comment(message: Message, state: FSMContext):
         await state.clear()
         return
     
+    if not completion_comment or len(completion_comment) > 500:
+        await message.answer("⚠️ Комментарий обязателен и не должен превышать 500 символов.", reply_markup=get_back_to_menu_keyboard())
+        return
+    
     order = await OrderService.get_order_by_id(order_id)
     if not order:
         await message.answer("Ошибка: заказ не найден.", reply_markup=get_back_to_menu_keyboard())
         await state.clear()
         return
     
-    # Сохраняем комментарий и отмечаем заказ готовым к проверке
-    await OrderService.mark_order_ready_for_review(order_id, completion_comment)
+    await state.update_data(completion_comment=completion_comment)
+    await state.set_state(OrderCompletion.completion_location)
+    await message.answer(
+        "📍 Укажите место, где можно забрать работы (адрес или описание места):",
+        reply_markup=get_back_to_menu_keyboard()
+    )
+
+
+@router.message(OrderCompletion.completion_location)
+async def process_completion_location(message: Message, state: FSMContext):
+    data = await state.get_data()
+    order_id = data.get("order_id")
+    completion_location = message.text.strip()
+    
+    if not order_id:
+        await message.answer("Ошибка: заказ не найден.", reply_markup=get_back_to_menu_keyboard())
+        await state.clear()
+        return
+    
+    if not completion_location or len(completion_location) > 200:
+        await message.answer("⚠️ Место обязательно и не должно превышать 200 символов.", reply_markup=get_back_to_menu_keyboard())
+        return
+    
+    await state.update_data(completion_location=completion_location)
+    await state.set_state(OrderCompletion.payment_details)
+    await message.answer(
+        "⏰ Укажите время, когда можно забрать работы (например, 'сегодня с 18:00 до 20:00' или 'завтра в 15:00'):",
+        reply_markup=get_back_to_menu_keyboard()
+    )
+
+
+@router.message(OrderCompletion.payment_details)
+async def process_completion_time(message: Message, state: FSMContext):
+    """
+    Обработка времени передачи работ. 
+    Название состояния payment_details используется для совместимости с БД, но здесь хранится время.
+    """
+    data = await state.get_data()
+    order_id = data.get("order_id")
+    completion_comment = data.get("completion_comment")
+    completion_location = data.get("completion_location")
+    completion_time = message.text.strip()
+    
+    if not order_id or not completion_comment or not completion_location:
+        await message.answer("Ошибка: данные не найдены. Начните заново.", reply_markup=get_back_to_menu_keyboard())
+        await state.clear()
+        return
+    
+    if not completion_time or len(completion_time) > 200:
+        await message.answer("⚠️ Время обязательно и не должно превышать 200 символов.", reply_markup=get_back_to_menu_keyboard())
+        return
+    
+    order = await OrderService.get_order_by_id(order_id)
+    if not order:
+        await message.answer("Ошибка: заказ не найден.", reply_markup=get_back_to_menu_keyboard())
+        await state.clear()
+        return
+    
+    # Сохраняем все данные и отмечаем заказ готовым к проверке
+    # payment_details используется для хранения времени передачи
+    await OrderService.mark_ready_for_review(
+        order_id, 
+        completion_comment, 
+        completion_location, 
+        completion_time  # время хранится в payment_details
+    )
     
     # Уведомляем заказчика
     customer = await UserService.get_user_by_id(order.customer_id)
@@ -342,8 +418,8 @@ async def process_completion_comment(message: Message, state: FSMContext):
         await bot.send_message(
             customer.telegram_id,
             f"✅ Исполнитель завершил работу по заказу #{order.unique_id}.\n\n"
-            f"💬 Комментарий исполнителя: {completion_comment}\n\n"
-            f"Проверьте работу и подтвердите завершение в 'Мои заказы'.",
+            f"💬 Комментарий: {completion_comment}\n\n"
+            f"Для получения информации о месте и времени передачи работ оплатите комиссию через 'Мои заказы'.",
             reply_markup=get_main_menu_keyboard("customer")
         )
     except Exception:
@@ -351,8 +427,10 @@ async def process_completion_comment(message: Message, state: FSMContext):
     
     await message.answer(
         f"✅ Заказ #{order.unique_id} отмечен как готов!\n\n"
-        f"💬 Комментарий: {completion_comment}\n\n"
-        f"Заказчик получил уведомление и должен подтвердить завершение.",
+        f"💬 Комментарий: {completion_comment}\n"
+        f"📍 Место: {completion_location}\n"
+        f"⏰ Время: {completion_time}\n\n"
+        f"Заказчик получил уведомление. После оплаты комиссии ему будет доступна информация о месте и времени.",
         reply_markup=get_main_menu_keyboard("executor")
     )
     await state.clear()
@@ -450,10 +528,11 @@ async def pay_order(callback: CallbackQuery, state: FSMContext):
     )
 
     await callback.message.edit_text(
-        f"💳 Оплата заказа #{order.unique_id}\n\n"
-        f"Сумма к оплате: {amount} руб.\n\n"
-        f"Нажмите кнопку ниже, чтобы открыть страницу оплаты.\n\n"
-        f"После оплаты бот автоматически уведомит вас. Затем нажмите '✅ Подтвердить завершение'.",
+        f"💳 Оплата комиссии по заказу #{order.unique_id}\n\n"
+        f"💰 Сумма к оплате (комиссия): {amount} руб.\n"
+        f"💵 Цена исполнителя: {order.executor_price} руб.\n\n"
+        f"После оплаты комиссии вам будет доступна информация о месте и времени передачи работ.\n\n"
+        f"Нажмите кнопку ниже, чтобы открыть страницу оплаты.",
         reply_markup=payment_kb,
     )
     await callback.answer()

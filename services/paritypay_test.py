@@ -44,10 +44,15 @@ def generate_signature(params: Dict[str, Any], secret: str) -> str:
 
 
 def calculate_customer_amount_for_payment(executor_price: int) -> int:
+    """
+    Рассчитывает сумму к оплате заказчиком.
+    Теперь оплачивается только комиссия (15%), а не вся сумма с комиссией.
+    """
     if TEST_MODE:
         return 1 
     base = int(executor_price)
-    return int(round(base * (1 + PARITYPAY_CUSTOMER_COMMISSION_PERCENT / 100.0)))
+    # Оплачиваем только комиссию (15%)
+    return int(round(base * PARITYPAY_CUSTOMER_COMMISSION_PERCENT / 100.0))
 
 
 async def _post_json(path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -170,6 +175,7 @@ async def create_invoice_for_order(order_id: int) -> Tuple[str, int, str]:
                 paritypay_invoice_url = ?,
                 paritypay_invoice_status = ?,
                 paritypay_invoice_amount = ?,
+                payment_status = 'pending',
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
             """,
@@ -254,13 +260,49 @@ async def _payment_watch_cycle(bot: Bot) -> None:
             except Exception:
                 _logger.exception("Failed to resolve telegram ids for order_id=%s", order_id)
 
+            # Получаем информацию о месте и времени передачи работ
+            completion_location = None
+            completion_time = None
+            completion_comment = None
             try:
+                async with aiosqlite.connect(DATABASE_PATH) as db:
+                    cursor = await db.execute(
+                        "SELECT completion_location, payment_details, completion_comment FROM orders WHERE id = ?",
+                        (order_id,)
+                    )
+                    row = await cursor.fetchone()
+                    if row:
+                        completion_location = row[0]
+                        completion_time = row[1]  # время хранится в payment_details
+                        completion_comment = row[2]
+            except Exception:
+                _logger.exception("Failed to get completion info for order_id=%s", order_id)
+
+            try:
+                # Формируем сообщение для заказчика с информацией о месте и времени
+                payment_confirmed_msg = (
+                    f"✅ Оплата комиссии по заказу #{unique_id} подтверждена!\n\n"
+                )
+                
+                if completion_comment:
+                    payment_confirmed_msg += f"💬 Комментарий исполнителя: {completion_comment}\n\n"
+                
+                if completion_location:
+                    payment_confirmed_msg += f"📍 Где забрать работы: {completion_location}\n"
+                
+                if completion_time:
+                    payment_confirmed_msg += f"⏰ Время передачи: {completion_time}\n\n"
+                
+                payment_confirmed_msg += (
+                    "Теперь вы можете забрать работы. После получения подтвердите завершение заказа."
+                )
+                
                 await bot.send_message(
                     customer_telegram_id or customer_id,
-                    f"✅ Оплата по заказу #{unique_id} подтверждена. Теперь можно нажать '✅ Подтвердить завершение'.",
+                    payment_confirmed_msg,
                 )
             except Exception:
-                pass
+                _logger.exception("Failed to send payment confirmation to customer for order_id=%s", order_id)
 
             if executor_telegram_id:
                 try:
@@ -270,16 +312,20 @@ async def _payment_watch_cycle(bot: Bot) -> None:
                         row = await cursor.fetchone()
                         card_number = row[0] if row and row[0] else None
                     
-                    message_text = f"✅ Заказчик оплатил заказ #{unique_id}. Ожидайте подтверждения завершения."
+                    message_text = (
+                        f"✅ Заказчик оплатил комиссию по заказу #{unique_id}.\n"
+                        f"Информация о месте и времени передачи работ отправлена заказчику.\n"
+                        f"Ожидайте подтверждения завершения заказа."
+                    )
                     
                     if not card_number:
-                        message_text += "\n\n⚠️ Важно: для вывода средств укажите номер карты в профиле (👤 Профиль → ✏️ Изменить номер карты)."
+                        message_text += "\n\n⚠️ Важно: для вывода средств укажите номер карты в профиле (👤 Профиль → ✏️ Изменить реквизиты)."
                     
                     message_text += f"\n\n💰 Вывод средств на карту будет доступен в течение 48 часов после подтверждения завершения заказа."
                     
                     await bot.send_message(executor_telegram_id, message_text)
                 except Exception:
-                    pass
+                    _logger.exception("Failed to send payment notification to executor for order_id=%s", order_id)
 
         elif normalized in ("EXPIRED", "CANCELLED"):
             customer_telegram_id = None

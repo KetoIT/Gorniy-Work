@@ -59,9 +59,14 @@ async def open_chat(callback: CallbackQuery, state: FSMContext):
         await callback.answer("У вас нет доступа к этому заказу.", show_alert=True)
         return
 
-    # Чат доступен только в работе или при подтверждении
+    # Чат доступен только в работе, при подтверждении или после оплаты
     if order.status not in ("in_progress", "ready_for_review"):
         await callback.answer("Чат доступен только для активных заказов.", show_alert=True)
+        return
+    
+    # Проверяем, что у заказа есть исполнитель
+    if not order.executor_id:
+        await callback.answer("Исполнитель ещё не выбран, чат пока недоступен.", show_alert=True)
         return
 
     await state.set_state(ChatMode.active)
@@ -76,7 +81,7 @@ async def open_chat(callback: CallbackQuery, state: FSMContext):
     # Показываем историю чата
     recent_messages = await ChatService.get_recent_messages(order_id, limit=10)
     if recent_messages:
-        history_msg = await callback.message.answer("� История чата:")
+        history_msg = await callback.message.answer("📜 История чата:")
         await add_to_chat_history(history_msg.message_id, state)
 
         role_map = {
@@ -88,11 +93,11 @@ async def open_chat(callback: CallbackQuery, state: FSMContext):
             sender_role = role_map.get(msg.from_user_id, "Участник")
             prefix = f"{sender_role}: "
 
-            if msg.content_type == "text":
+            if msg.message_type == "text":
                 text = f"{prefix}{msg.content}"
-            elif msg.content_type == "photo":
+            elif msg.message_type == "photo":
                 text = f"{prefix}[Фото]"
-            elif msg.content_type == "document":
+            elif msg.message_type == "document":
                 text = f"{prefix}[Файл]"
             else:
                 text = f"{prefix}[Сообщение]"
@@ -124,9 +129,15 @@ async def exit_chat_command(message: Message, state: FSMContext):
     # Снимаем признак активности в чате
     if user and order_id:
         _ACTIVE_CHAT_USERS.pop((user.id, order_id), None)
+        # Также удаляем из истории уведомлений
+        _LAST_CHAT_NOTIFY.pop((user.id, order_id), None)
 
     # Очищаем историю сообщений бота в этом чате
-    await clear_chat_history(message.bot, message.chat.id, state)
+    try:
+        await clear_chat_history(message.bot, message.chat.id, state)
+    except Exception:
+        # Игнорируем ошибки при очистке истории
+        pass
 
     await state.clear()
 
@@ -139,7 +150,7 @@ async def exit_chat_command(message: Message, state: FSMContext):
         return
 
     final_msg = await message.answer(
-        "👋 Главное меню:",
+        "👋 Вы вышли из чата.\n\nГлавное меню:",
         reply_markup=get_main_menu_keyboard(user.role),
     )
     await save_bot_message_id(final_msg, state)
@@ -187,6 +198,9 @@ async def chat_message(message: Message, state: FSMContext):
 
     # Отмечаем отправителя как активного в чате по этому заказу
     _ACTIVE_CHAT_USERS[(user.id, order_id)] = time.time()
+    
+    # Добавляем сообщение отправителя в историю для очистки при выходе
+    await add_to_chat_history(message.message_id, state)
 
     # Определяем получателя
     if user.id == order.customer_id:
@@ -269,18 +283,22 @@ async def chat_message(message: Message, state: FSMContext):
                 await bot.send_photo(
                     recipient.telegram_id,
                     content,
-                    caption=prefix + (message.caption or ""),
+                    caption=prefix + (message.caption or "") if message.caption else None,
                 )
             else:
                 await bot.send_document(
                     recipient.telegram_id,
                     content,
-                    caption=prefix + (message.caption or ""),
+                    caption=prefix + (message.caption or "") if message.caption else None,
                 )
-        except Exception:
+        except Exception as e:
             # Ошибка доставки не должна ломать чат для отправителя
+            error_msg = "⚠️ Не удалось доставить сообщение получателю."
+            # Логируем ошибку для отладки
+            import logging
+            logging.getLogger("chat").warning(f"Failed to deliver message: {e}")
             await message.answer(
-                "⚠️ Не удалось доставить сообщение получателю.",
+                error_msg,
                 reply_markup=get_chat_exit_keyboard(),
             )
             return

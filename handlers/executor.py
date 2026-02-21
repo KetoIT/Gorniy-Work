@@ -648,6 +648,14 @@ async def show_my_orders(callback: CallbackQuery, state: FSMContext):
                     callback_data=f"request_cancel_{order.id}"
                 )
             )
+        # Для заказов готовых к подтверждению также добавляем кнопку чата
+        elif order.status == "ready_for_review":
+            row.append(
+                InlineKeyboardButton(
+                    text="💬 Чат",
+                    callback_data=f"open_chat_{order.id}"
+                )
+            )
 
         buttons.append(row)
     

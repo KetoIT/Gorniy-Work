@@ -28,7 +28,7 @@ async def main():
         logger.info("Database initialized")
         
         bot = Bot(
-            token=BOT_TOKEN,
+            token=BOT_TOKEN, # type: ignore
             default=DefaultBotProperties(parse_mode=ParseMode.HTML)
         )
         storage = MemoryStorage()
