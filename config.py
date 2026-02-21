@@ -1,4 +1,5 @@
 from os import getenv
+from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -6,7 +7,9 @@ load_dotenv()
 BOT_TOKEN = getenv("BOT_TOKEN")
 ADMIN_IDS = [int(admin_id) for admin_id in getenv("ADMIN_IDS", "").split(",") if admin_id]
 
-DATABASE_PATH = "bot.db"
+# Абсолютный путь к БД: рядом с папкой config (корень проекта), чтобы не зависеть от текущей директории при запуске
+_PROJECT_ROOT = Path(__file__).resolve().parent
+DATABASE_PATH = str(_PROJECT_ROOT / "bot.db")
 
 PRICES = {
     "practical_base": 150,

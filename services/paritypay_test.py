@@ -202,19 +202,25 @@ async def start_payment_watcher(bot: Bot, interval_seconds: float = 20.0) -> Non
 
 
 async def _payment_watch_cycle(bot: Bot) -> None:
-    async with aiosqlite.connect(DATABASE_PATH) as db:
-        cursor = await db.execute(
-            """
-            SELECT id, unique_id, customer_id, executor_id,
-                   paritypay_invoice_id, paritypay_invoice_status
-            FROM orders
-            WHERE status = 'ready_for_review'
-              AND payment_status = 'pending'
-              AND paritypay_invoice_id IS NOT NULL
-              AND paritypay_invoice_id != ''
-            """
-        )
-        rows = await cursor.fetchall()
+    try:
+        async with aiosqlite.connect(DATABASE_PATH) as db:
+            cursor = await db.execute(
+                """
+                SELECT id, unique_id, customer_id, executor_id,
+                       paritypay_invoice_id, paritypay_invoice_status
+                FROM orders
+                WHERE status = 'ready_for_review'
+                  AND payment_status = 'pending'
+                  AND paritypay_invoice_id IS NOT NULL
+                  AND paritypay_invoice_id != ''
+                """
+            )
+            rows = await cursor.fetchall()
+    except Exception as e:
+        if "no such table" in str(e).lower():
+            _logger.warning("Database schema not ready yet (orders table missing), skipping cycle")
+            return
+        raise
 
     for (order_id, unique_id, customer_id, executor_id, invoice_id, stored_status) in rows:
         try:
