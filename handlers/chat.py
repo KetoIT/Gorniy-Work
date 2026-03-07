@@ -7,8 +7,7 @@ from aiogram.fsm.context import FSMContext
 
 from services import UserService, OrderService, ChatService
 from states import ChatMode
-from keyboards import get_back_to_menu_keyboard, get_main_menu_keyboard
-from keyboards.reply import get_chat_exit_keyboard
+from keyboards import get_back_to_menu_keyboard, get_main_menu_keyboard, get_chat_exit_inline_keyboard
 from utils.chat_cleaner import delete_previous_bot_message, save_bot_message_id, add_to_chat_history, clear_chat_history
 
 router = Router()
@@ -109,12 +108,48 @@ async def open_chat(callback: CallbackQuery, state: FSMContext):
     chat_msg = await callback.message.answer(
         f"💬 Чат по заказу #{order.unique_id}\n\n"
         f"Напишите сообщение (текст, фото или файл).\n"
-        f"Для выхода нажмите кнопку «🚪 Выйти из чата».",
-        reply_markup=get_chat_exit_keyboard(),
+        f"Для выхода нажмите кнопку ниже.",
+        reply_markup=get_chat_exit_inline_keyboard(order_id),
     )
     await save_bot_message_id(chat_msg, state)
 
     await callback.answer()
+
+
+@router.callback_query(ChatMode.active, F.data.startswith("exit_chat_"))
+async def exit_chat_callback(callback: CallbackQuery, state: FSMContext):
+    """
+    Выход из режима чата через inline-кнопку.
+    """
+    data = await state.get_data()
+    order_id = data.get("order_id")
+    user = await UserService.get_user_by_telegram_id(callback.from_user.id)
+
+    if user and order_id:
+        _ACTIVE_CHAT_USERS.pop((user.id, order_id), None)
+        _LAST_CHAT_NOTIFY.pop((user.id, order_id), None)
+
+    try:
+        await clear_chat_history(callback.bot, callback.message.chat.id, state)
+    except Exception:
+        pass
+
+    await state.clear()
+
+    # Inline-меню не убирает reply-клавиатуру, поэтому снимаем её явно
+    await callback.message.answer("👋 Вы вышли из чата.", reply_markup=ReplyKeyboardRemove())
+
+    if user:
+        menu_msg = await callback.message.answer(
+            "Главное меню:",
+            reply_markup=get_main_menu_keyboard(user.role),
+        )
+        await save_bot_message_id(menu_msg, state)
+
+    await callback.answer()
+
+
+# Совместимость: если у пользователя осталась старая reply-кнопка/текст, всё равно выходим.
 
 
 @router.message(ChatMode.active, F.text == "🚪 Выйти из чата")
@@ -141,19 +176,14 @@ async def exit_chat_command(message: Message, state: FSMContext):
 
     await state.clear()
 
-    if not user:
-        final_msg = await message.answer(
-            "Вы вышли из чата.",
-            reply_markup=ReplyKeyboardRemove(),
-        )
-        await save_bot_message_id(final_msg, state)
-        return
+    await message.answer("👋 Вы вышли из чата.", reply_markup=ReplyKeyboardRemove())
 
-    final_msg = await message.answer(
-        "👋 Вы вышли из чата.\n\nГлавное меню:",
-        reply_markup=get_main_menu_keyboard(user.role),
-    )
-    await save_bot_message_id(final_msg, state)
+    if user:
+        menu_msg = await message.answer(
+            "Главное меню:",
+            reply_markup=get_main_menu_keyboard(user.role),
+        )
+        await save_bot_message_id(menu_msg, state)
 
 
 @router.message(ChatMode.active)
@@ -234,13 +264,13 @@ async def chat_message(message: Message, state: FSMContext):
         if not text:
             await message.answer(
                 "⚠️ Пожалуйста, отправьте текст, фото или файл.",
-                reply_markup=get_chat_exit_keyboard(),
+                reply_markup=get_chat_exit_inline_keyboard(order_id),
             )
             return
         if len(text) > 1000:
             await message.answer(
                 "⚠️ Сообщение слишком длинное. Максимум 1000 символов.",
-                reply_markup=get_chat_exit_keyboard(),
+                reply_markup=get_chat_exit_inline_keyboard(order_id),
             )
             return
         message_type = "text"
@@ -260,7 +290,7 @@ async def chat_message(message: Message, state: FSMContext):
     if not recipient:
         await message.answer(
             "⚠️ Получатель не найден.",
-            reply_markup=get_chat_exit_keyboard(),
+            reply_markup=get_chat_exit_inline_keyboard(order_id),
         )
         return
 
@@ -299,7 +329,7 @@ async def chat_message(message: Message, state: FSMContext):
             logging.getLogger("chat").warning(f"Failed to deliver message: {e}")
             await message.answer(
                 error_msg,
-                reply_markup=get_chat_exit_keyboard(),
+                reply_markup=get_chat_exit_inline_keyboard(order_id),
             )
             return
     else:

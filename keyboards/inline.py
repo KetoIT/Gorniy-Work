@@ -90,6 +90,13 @@ def get_main_menu_keyboard(role: str) -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text="📊 Статистика", callback_data="menu_statistics")
             ],
             [
+                InlineKeyboardButton(text="📢 Рассылка", callback_data="admin_broadcast"),
+                InlineKeyboardButton(text="🗑️ Удалить заказ", callback_data="admin_delete_orders")
+            ],
+            [
+                InlineKeyboardButton(text="💾 Скачать БД", callback_data="admin_download_db"),
+            ],
+            [
                 InlineKeyboardButton(text="🔄 Сменить роль", callback_data="menu_change_role")
             ],
             [
@@ -97,6 +104,13 @@ def get_main_menu_keyboard(role: str) -> InlineKeyboardMarkup:
             ]
         ]
     
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def get_chat_exit_inline_keyboard(order_id: int) -> InlineKeyboardMarkup:
+    buttons = [
+        [InlineKeyboardButton(text="🚪 Выйти из чата", callback_data=f"exit_chat_{order_id}")]
+    ]
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 

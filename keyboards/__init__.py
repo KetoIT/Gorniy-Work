@@ -16,7 +16,8 @@ from .inline import (
     get_review_keyboard,
     get_rating_keyboard,
     get_profile_keyboard,
-    get_payment_method_keyboard
+    get_payment_method_keyboard,
+    get_chat_exit_inline_keyboard,
 )
 
 __all__ = [
@@ -37,5 +38,6 @@ __all__ = [
     "get_review_keyboard",
     "get_rating_keyboard",
     "get_profile_keyboard",
-    "get_payment_method_keyboard"
+    "get_payment_method_keyboard",
+    "get_chat_exit_inline_keyboard",
 ]

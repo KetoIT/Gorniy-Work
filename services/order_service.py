@@ -269,6 +269,23 @@ class OrderService:
                 "SELECT * FROM orders ORDER BY created_at DESC"
             )
             return await cursor.fetchall()
+
+    @staticmethod
+    async def get_orders_page(limit: int = 10, offset: int = 0) -> List[Order]:
+        async with aiosqlite.connect(DATABASE_PATH) as db:
+            db.row_factory = lambda c, r: Order(*r)
+            cursor = await db.execute(
+                "SELECT * FROM orders ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            )
+            return await cursor.fetchall()
+
+    @staticmethod
+    async def count_orders() -> int:
+        async with aiosqlite.connect(DATABASE_PATH) as db:
+            cursor = await db.execute("SELECT COUNT(*) FROM orders")
+            row = await cursor.fetchone()
+            return int(row[0] or 0)
     
     @staticmethod
     async def get_all_executors() -> List[int]:

@@ -41,6 +41,13 @@ class UserService:
                 (user_id,)
             )
             return await cursor.fetchone()
+
+    @staticmethod
+    async def get_all_telegram_ids() -> list[int]:
+        async with aiosqlite.connect(DATABASE_PATH) as db:
+            cursor = await db.execute("SELECT telegram_id FROM users")
+            rows = await cursor.fetchall()
+            return [row[0] for row in rows if row and row[0]]
     
     @staticmethod
     async def update_user_role(user_id: int, role: str):
